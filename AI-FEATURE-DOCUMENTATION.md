@@ -1,10 +1,21 @@
-# Alderwick Health AI Feature Documentation
+# Alderwick Health Project Documentation: AI Features and Evaluation
 
 ## Project summary
 
-Alderwick Health includes customer-facing, employee-facing, and AI-operations features. Customer features help visitors find and understand information already published by the clinic. Employee features support administrative tasks and general information lookup. AI engineers and administrators receive aggregate usage and audit summaries.
+**Last verified: December 3, 2026.** Alderwick Health is a fictional Django healthcare application with a public website, authenticated patient portal, front-office workspace, clinician workspace, and AI-operations area. All people, records, policies, and clinical data in the demonstration environment are synthetic.
 
-The selection principle was to use Gemini where natural-language summarizing, translation, or grounded explanations add value, while keeping search, authorization, safety routing, and record access under application control. Most features exclude patient records and personal details. Patient health-topic lookups send only the topic the patient enters to Google's AI and Search services; they do not access the patient's chart. One deliberate exception is patient-portal page translation: it sends the visible page text selected for translation to Gemini and may therefore include patient-specific content. It is role/configuration controlled, disclosed in the user guide, and class demonstrations must use synthetic data only.
+The AI solution has three audiences: public visitors and patients looking for clinic or general health information; front-office staff and doctors handling information and administrative workflows; and AI engineers or administrators monitoring the system. AI supports discovery, summarization, translation, drafting, and aggregate prioritization. It is not used to diagnose, prescribe, select treatment, make an appointment, or update a patient's chart.
+
+The selection principle is to use Gemini when language generation, translation, or source-grounded explanation adds value, while keeping retrieval, authorization, safety routing, record access, validation, and final decisions under application or human control. Most features exclude patient records and personal details. Patient health-topic lookups send only the topic the patient enters to Google's AI and Search services; they do not access the patient's chart. Translation is a deliberate higher-sensitivity exception: selected patient messages, appointment-request fields, or portal-page text are sent to Gemini and can contain patient-specific information. These actions are role/configuration controlled and audited; demonstrations must use synthetic data only.
+
+## Implementation overview
+
+- **Application:** Django views and role-protected workspaces serve the public site, patient portal, front office, clinicians, AI engineers, and administrators. Authorization is enforced on the server, not just by hiding navigation links.
+- **Model integration:** Generative calls go through [`clinic/gemini.py`](./clinic/gemini.py), using Google's `google-genai` SDK. The wrapper selects the configured/approved model, builds request configuration (including optional temperature and output limits), records operation metadata, converts provider failures to application errors, and optionally traces supported calls in LangSmith.
+- **Runtime configuration:** `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) authenticates Gemini. `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`; `GEMINI_APPROVED_MODELS` can allow additional model IDs. `GOOGLE_GENAI_USE_VERTEXAI` chooses Vertex AI versus the Google AI Studio endpoint. Translation has separately managed enabled languages and approved model settings.
+- **Operational records:** `AIOperation` stores timestamp, operation, status, model, actor role, target language, input count, duration, and error type. It deliberately does not store prompts or model replies. Public-summary cache events and local allergy-check audit events are tracked separately from Gemini calls.
+- **External observability:** LangSmith tracing is optional. When configured, traces include scrubbed operation/model and token/output metadata; prompt and response content, patient identifiers, medicine names, and raw tool outputs are excluded. Application-level operation logging still works without LangSmith.
+- **Human control:** Staff review drafts and suggestions; the application does not send drafts or make clinical decisions for them. Deterministic workflows and access checks decide which data or tools a model can use.
 
 ## Customer-facing feature: Visitor assistant
 
@@ -45,7 +56,17 @@ This employee feature demonstrates an agent/tool workflow more explicitly than t
 
 ## Feature selection and business value
 
-Selection was guided by the class requirement for a customer-facing Gemini feature, then broadened to demonstrate RAG, workflows, tool use, observability, testing, and employee-facing value. Within that scope, the features target recurring clinic friction: visitors finding public information, staff searching procedures, language access, and managers understanding AI use. We prioritized tasks that can use public, aggregate, or tightly scoped inputs, and avoided using a generative model to diagnose, decide treatment, book appointments, or modify records. The table covers the broader AI inventory, not only the two main class-demo workflows.
+Selection started with the project requirement for a customer-facing Gemini feature and the clinic's practical information needs. The feature set was then expanded in response to requests for general patient health-topic lookups, clinician document drafting at temperature 0, staff access to common policies, and operational visibility. The design criteria were:
+
+1. **Solve a repeated information or administrative task.** Public information navigation, medicine references, translations, routine drafting, and queue prioritization are plausible sources of friction for patients and staff.
+2. **Use the least sensitive data that can solve the task.** Prefer published policy/provider data, an entered general topic, or aggregate queue counts over patient records. Translation is the documented higher-sensitivity exception because selected patient messages, appointment-request fields, and portal-page text can contain patient-specific information.
+3. **Keep the model away from clinical authority and irreversible actions.** The model may explain, summarize, translate, or draft, but people make clinical and operational decisions and approve messages/documents.
+4. **Make outputs verifiable and failure behavior testable.** Grounding, source links, allowlists, validation, explicit errors or deterministic fallbacks, and mocked external calls support evaluation.
+5. **Demonstrate the required technical concepts without over-automating.** The solution uses RAG, structured workflows, constrained tools, and observability, but not an open-ended agent with unrestricted access.
+
+We deliberately did not build a symptom checker, autonomous appointment-booking agent, AI prescription writer, or patient-chart summarizer. Those would create clinical, privacy, and operational risks beyond this project's requirements. The table covers the broader AI inventory, not only the two main class-demo workflows.
+
+The business benefits below are expected outcomes, not measured ROI. The current application records feature usage and reliability but does not measure customer-question deflection, employee time saved, appointment conversion, or patient outcomes.
 
 | Feature | Why it was selected | Business value and limits |
 |---|---|---|
@@ -59,10 +80,20 @@ Selection was guided by the class requirement for a customer-facing Gemini featu
 | Employee assistant and public website assistant | Staff need quick access to published procedures and public clinic information and may need help drafting routine replies. | Reduces time spent searching while retaining staff review. Policy citations are validated; drafts are not sent automatically; the public-site assistant cannot retrieve patient or staff records. |
 | General medicine lookup | Staff may need to find reliable general medicine information. | Uses web-grounded public sources and a citation allowlist to make source review easier. It is general information, not patient-specific advice, and does not access charts. |
 | Clinician allergy matching | Clinicians need to check a medication name against an authorized patient's allergy list. | Provides a local, exact-name, read-only match within the clinician's authorized panel. This is not a Gemini call; it does not send patient data to Gemini, and its use is audited. |
-| Translation assistant | Patients and staff may need selected messages, appointment requests, or portal content in another enabled language. | Reduces language friction. Translation does send the selected text to Gemini; portal-page text can include patient-specific content. This higher-sensitivity use is governed by published settings and role-specific access, and should only be demonstrated with synthetic records. |
+| Translation assistant | Patients and staff may need selected messages, appointment requests, or portal content in another enabled language. | Reduces language friction. Translation sends selected text to Gemini; patient messages, request fields, and portal-page text may contain patient-specific information. This higher-sensitivity use is governed by published settings, role-specific access, and audit records, and should only be demonstrated with synthetic records. |
 | Daily operations brief | Staff need help prioritizing queues without transmitting case details. | Gemini organizes aggregate queue counts and ages into a prioritization aid; it cannot complete tasks. Staff inspect the actual queue and decide what to do. |
-| AI observability review and monthly report | Managers and AI engineers need a repeatable view of volume, reliability, model changes, caching, and traces. | Makes operational trends reviewable in a selected-month PDF and can create a human-reviewed advisory. It supports oversight; it does not establish financial billing totals unless reported cost data is available. |
+| AI observability review and monthly report | Managers and AI engineers need a repeatable view of volume, reliability, model changes, caching, and traces. | The deterministic monthly PDF makes operational trends reviewable; an optional Gemini-generated review provides a human-reviewed advisory. It supports oversight, not authoritative billing totals or proof of financial impact. |
 | AI audit review | Administrators need help interpreting monthly audit-volume patterns. | Summarizes counts grouped by action and role while excluding identities and raw event details. It is advisory, not a security finding; administrators must verify against source audit events. |
+
+## Related document workflows that are not AI
+
+The solution also includes document work that intentionally does not call a model:
+
+- The front-office **Printable patient documents** page creates branded PDFs from the complete current text and effective date of public patient resources, such as the New Patient Policy and Notice of Privacy Practices. Only `PolicyDocument` rows marked public are listed or downloadable. These are copies of published sources, not generated or summarized policy language, and they contain no patient-specific data.
+- The clinician's medication-order PDF is a deterministic sample populated only from fields entered by the clinician. It is explicitly not valid for dispensing. The only AI function in that generator is the generic, patient-data-free absence-note wording draft.
+- The public policy-detail pages format the same published policy records for easier reading. The downloadable staff copies retain their source content; staff should verify the effective date before handing out a printout.
+
+The current source library contains public policy/information pages rather than standalone intake or records-release form files; this feature does not invent or substitute for those forms.
 
 ## Class concepts demonstrated
 
@@ -95,12 +126,14 @@ An engineer can select a completed month and download a saved PDF report. The re
 
 **Cost and trace interpretation:** `AIOperation` records do not currently retain Gemini token usage or cost. LangSmith may report tokens and cost for traced LLM runs, but those values are displayed only when available and are not correlated to individual application-operation rows. They are not guaranteed to cover every Gemini call and should not be treated as the authoritative provider invoice. Use the Google AI/Vertex billing console for actual charges. LangSmith requires `LANGSMITH_API_KEY`; without it, live trace data is unavailable while local operation metrics remain available.
 
+The dashboard is an operational monitor, not a business-impact dashboard: it can show adoption proxies, reliability, latency, cache behavior, and some external trace data, but it does not prove that AI reduced costs, workload, or clinical risk.
+
 ## Safety, failure modes, and limitations
 
 - **Incorrect or unsupported model answers:** Retrieval limits the source material, instructions prohibit unsupported claims, output is validated, and visitors/staff are directed to verify important information against the source page. The assistant is not a substitute for clinical judgment.
 - **Incomplete or outdated website content:** Retrieval uses current database records, but incorrect source records can still produce incorrect answers. Staff should keep published provider, insurance, and policy data accurate.
 - **Gemini unavailable, rate-limited, or misconfigured:** Public chatbot requests fall back to deterministic answers; other features show an availability error rather than a fabricated success. Summary generation is rate-limited and output length is bounded.
-- **Sensitive information:** The public RAG path sends a topic/filter and retrieved public facts, not the original visitor message. Most other tools exclude patient details. Translation is an explicit exception: selected text is sent to Gemini and portal-page text can contain patient-specific information. Staff are instructed not to enter patient details in general-purpose tools, and class demos must use synthetic records only.
+- **Sensitive information:** The public RAG path sends a topic/filter and retrieved public facts, not the original visitor message. Most other tools exclude patient details. Translation is an explicit exception: selected patient messages, appointment-request fields, and portal-page text are sent to Gemini and can contain patient-specific information. These actions require the relevant role or patient account and are audited. Staff are instructed not to enter patient details in general-purpose tools, and class demos must use synthetic records only.
 - **Patient health-topic lookup:** Search text is sent to Google's AI and Search services. The patient portal warns users to enter a general topic only, rejects common personal-context patterns, never reads chart data, and limits lookup frequency. Responses must have citations from approved public medical sources and do not provide diagnosis, treatment, or dosing advice.
 - **Clinician document drafts:** Temperature 0 does not guarantee factual accuracy. The absence-note model call receives only a fixed generic prompt; the doctor reviews and edits its wording and supplies dates and patient identity locally. Prescription/order values are manual and the sample PDF warns that it is not valid for dispensing.
 - **Email delivery failure:** The page reports the failure and offers PDF download as an alternative.
@@ -112,26 +145,30 @@ An engineer can select a completed month and download a saved PDF report. The re
 
 ### Automated tests
 
-From the repository root on Windows:
+From the repository root with the project's Python environment active:
 
-```powershell
-.\.venv\Scripts\python.exe manage.py test chatbot aiops clinic.tests public
+```bash
+python manage.py test
 ```
 
-The suite passed **219 tests** during the latest verification. These tests mock Gemini responses, so they check application behavior and safety boundaries without requiring a live model call. Run `migrate` and load synthetic demo data before a manual demo if the local database is empty:
+On December 3, 2026, the full Django suite passed **387 tests**. Django's system check found no issues. Tests use a temporary test database and mock external Gemini/Search behavior, so they evaluate application logic and guardrails without requiring a live model request. The AI-operation migrations are included in the repository; run migrations and load synthetic demo data before a manual demo if the local database is empty:
 
-```powershell
-.\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py seed_demo_data
-.\.venv\Scripts\python.exe manage.py runserver
+```bash
+python manage.py migrate
+python manage.py seed_demo_data
+python manage.py runserver
 ```
 
 ### What testing found
 
-- The targeted Django suite completed with **219 tests passing**. Django system checks were also clean.
-- Tests exercise public-source retrieval and citation filtering, role access, visitor-message privacy boundaries, safety fallbacks, tool argument validation and execution, rate limits, email/PDF outcomes, summary cache reuse and invalidation, dashboard aggregates, LangSmith unconfigured/error states, and selected-month PDF contents.
-- Gemini calls are mocked in this suite. These results establish application behavior for the tested inputs; they do not prove live model quality, live Google Search grounding, service availability, or real Gemini spend.
-- Live LangSmith retrieval was not verified in the local environment because no LangSmith key was configured. Live Gemini behavior should be checked separately with an approved key and synthetic demo content.
+- The 387-test run includes access-control, retrieval, citation validation, privacy-boundary, safety-fallback, tool argument and tool execution, rate-limit, email/PDF, summary-cache, dashboard, report, and AI configuration tests across the application.
+- Specific AI tests check that visitor free text and chart data stay outside the intended prompts, private policies are not retrieved, output and citations are validated, cached public summaries are reused and invalidated when their inputs change, and provider failures are reported or handled by the documented fallback.
+- Clinician tests check doctor-only access, that the absence-note prompt receives no patient-entered values, that temperature 0 is forwarded, and that clinician-entered medication fields are not sent to AI.
+- Patient health-topic tests check patient-only access, chart-data exclusion, query validation, citations, and rate limiting. Translation tests cover role and setting controls; portal translation is intentionally allowed to send the selected page text.
+- Front-office document tests check that only public policy documents are listed/downloadable, that a PDF is created from the selected published source, and that the download endpoint is front-office-only and GET-only.
+- Manual browser checks used synthetic data: the patient portal's Health topics and summary pages were previewed; as a doctor, both document PDFs returned `200 application/pdf`; as front-office staff, the document list showed the nine published patient resources and the privacy-notice PDF returned `200 application/pdf` with a valid `%PDF-` signature. A patient account received `403 Forbidden` when opening the staff-only documents page.
+- Gemini calls are mocked in automated tests. No live Gemini generation or live Google Search grounding request was made for these checks, so results do not prove model answer quality, external service availability, or actual Gemini cost. LangSmith live queries were also not verified because no LangSmith key was configured.
+- The full test run emitted one non-blocking `LangSmithDeprecationWarning`: `client.list_runs()` is deprecated and scheduled for removal after January 31, 2027. Migrate the observability query to `client.runs.query()` before that removal. This warning did not fail tests. `makemigrations --check --dry-run` and `git diff --check` also passed.
 
 ### Customer-facing demonstration
 
@@ -147,6 +184,8 @@ The suite passed **219 tests** during the latest verification. These tests mock 
 2. Open **Employee assistant** and ask a policy question, such as the cancellation notice. Check the returned policy source link.
 3. Ask a general question about one medicine, such as common side effects of metformin. Check the trusted citations and confirm no patient details were entered.
 4. Request a response draft and confirm that it is returned for staff review rather than sent automatically.
+5. From a front-office account, open **Printable patient documents**, choose the New Patient Policy or Notice of Privacy Practices, and download the PDF. Verify the effective date and compare its content with the current public page.
+6. From a doctor account, open **Document generator**. Test a manually completed PDF using synthetic values. The AI wording button makes a live Gemini request and should only be tested with the configured, approved service; the entered patient name and dates are not sent to Gemini.
 
 ### Observability demonstration
 
@@ -156,15 +195,16 @@ For a live Gemini demonstration, configure `GEMINI_API_KEY` in the local environ
 
 ## AI tools used to build and run the project
 
-These are distinct development-time and application-runtime tools:
+Development-time tools are separate from the services used by the running application:
 
-- **GitHub Copilot SDK in VS Code (coding assistant):** used during the project workflow to inspect the repository, implement and refine AI workflows, write/update tests and documentation, and interpret test results. Copilot is a development assistant; it is not called by the deployed Alderwick application.
-- **Google Gemini through Google's `google-genai` Python SDK:** the application's generative model integration. Calls use the shared wrapper in `clinic/gemini.py`, which centralizes configuration, limits, logging, and optional LangSmith tracing.
+- **GitHub Copilot SDK in VS Code (coding assistant):** used in this implementation workflow to inspect the repository, implement/refine code, write tests and documentation, and interpret validation results. Copilot is not called by the deployed Alderwick application.
+- **Pylance in VS Code:** used for Python diagnostics, import/type facts, and call-signature compatibility checks. It is code intelligence/static analysis, not a generative coding assistant.
+- **Google Gemini through Google's `google-genai` Python SDK:** the application's generative model integration, not the coding assistant. Calls use the shared wrapper in `clinic/gemini.py`, which centralizes configuration, limits, operation logging, and optional LangSmith tracing.
 - **Gemini Google Search grounding:** used for narrow public specialty explanations, general medicine lookup, and patient health-topic information. Search-backed citations are filtered before being displayed.
 - **LangSmith:** optional tracing and aggregate observability for supported application runs. It is an external monitoring service, not a model and not required for local application-operation logging.
 - **Django's test runner and mocks:** used to exercise the application workflows reproducibly without calling paid external model services during automated tests.
 
-No API keys belong in source control. The runtime keys are configured through local environment variables or deployment secrets. If other team members used additional coding assistants, list those separately in the submitted copy so the disclosure reflects the whole team's work.
+No API keys belong in source control. Runtime keys are configured through local environment variables or deployment secrets. This records the coding-assistant and development-tool usage for the implementation documented here; any separate tools used by other project contributors should be disclosed by those contributors.
 
 ## Implementation references
 
@@ -175,4 +215,5 @@ No API keys belong in source control. The runtime keys are configured through lo
 - Employee assistant and policy workflow: [clinic/staff_assistant.py](./clinic/staff_assistant.py)
 - Function-calling medicine agent and Gemini wrapper: [clinic/medicine_lookup.py](./clinic/medicine_lookup.py) and [clinic/gemini.py](./clinic/gemini.py)
 - Dashboard, analytics, and PDF reporting: [aiops/views.py](./aiops/views.py) and [aiops/reporting.py](./aiops/reporting.py)
-- Regression tests: [chatbot/tests.py](./chatbot/tests.py), [clinic/tests/test_staff_assistant.py](./clinic/tests/test_staff_assistant.py), [clinic/tests/test_medicine_lookup.py](./clinic/tests/test_medicine_lookup.py), and [public/tests.py](./public/tests.py)
+- Front-office printable policy copies: [frontdesk/views.py](./frontdesk/views.py), [frontdesk/policies.py](./frontdesk/policies.py), and [frontdesk/templates/frontdesk/patient_documents.html](./frontdesk/templates/frontdesk/patient_documents.html)
+- Regression tests: [chatbot/tests.py](./chatbot/tests.py), [clinic/tests/test_staff_assistant.py](./clinic/tests/test_staff_assistant.py), [clinic/tests/test_medicine_lookup.py](./clinic/tests/test_medicine_lookup.py), [frontdesk/tests.py](./frontdesk/tests.py), [clinician/tests.py](./clinician/tests.py), [portal/tests.py](./portal/tests.py), and [public/tests.py](./public/tests.py)

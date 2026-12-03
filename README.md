@@ -14,7 +14,7 @@ The application serves four types of users:
 
 Sign-in details for every account are in **[USER-GUIDE.md](USER-GUIDE.md)**.
 
-For the class-project rationale, AI concepts, safety boundaries, and reproducible demos, see **[AI-FEATURE-DOCUMENTATION.md](AI-FEATURE-DOCUMENTATION.md)**.
+For the submission-ready project explanation—including feature selection, business value, testing evidence, safety boundaries, AI dashboard metrics, and development tools—see **[AI-FEATURE-DOCUMENTATION.md](AI-FEATURE-DOCUMENTATION.md)**.
 
 > **All data is synthetic.** Never enter real names, health information, insurance details, or credentials.
 
