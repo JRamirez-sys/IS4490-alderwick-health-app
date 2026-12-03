@@ -1,4 +1,4 @@
-/* Alderwick website chatbot widget (rule-based FAQ). */
+/* Alderwick website chatbot widget. */
 (function () {
   "use strict";
 
@@ -23,7 +23,7 @@
     log.scrollTop = log.scrollHeight;
   }
 
-  function addMessage(who, text, links, urgent) {
+  function addMessage(who, text, links, urgent, sources) {
     var item = document.createElement("div");
     item.className = "chatbot-msg chatbot-msg-" + who + (urgent ? " is-urgent" : "");
     var body = document.createElement("p");
@@ -40,6 +40,24 @@
         list.appendChild(a);
       });
       item.appendChild(list);
+    }
+    if (sources && sources.length) {
+      var sourceHeading = document.createElement("p");
+      sourceHeading.className = "chatbot-source-heading";
+      sourceHeading.textContent = "Sources";
+      item.appendChild(sourceHeading);
+      var sourceList = document.createElement("div");
+      sourceList.className = "chatbot-links chatbot-sources";
+      sources.forEach(function (source) {
+        if (!source.url || source.url.slice(0, 8) !== "https://") return;
+        var a = document.createElement("a");
+        a.href = source.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = source.title || "Trusted health information";
+        sourceList.appendChild(a);
+      });
+      if (sourceList.childNodes.length) item.appendChild(sourceList);
     }
     log.appendChild(item);
     scrollToEnd();
@@ -89,7 +107,7 @@
       })
       .then(function (data) {
         typing.remove();
-        addMessage("bot", data.reply, data.links, data.urgent);
+        addMessage("bot", data.reply, data.links, data.urgent, data.sources);
         setSuggestions(data.suggestions, data.offer_contact);
         scrollToEnd();
         if (data.intent === "human") showContactForm();

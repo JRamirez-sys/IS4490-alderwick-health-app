@@ -4,12 +4,29 @@
 {% block sidebar %}
 <div class="nav-label">AI operations</div>
 <a class="nav-item active" href="{% url 'aiops:index' %}">Dashboard</a>
+<a class="nav-item" href="{% url 'aiops:saved_reports' %}">Saved reports</a>
 {% endblock %}
 {% block content %}
 <div class="page-header"><div><h1>AI operations dashboard</h1><p>Monitoring for Alderwick's AI assistants.</p></div></div>
 <div class="grid grid-2" style="margin-bottom:18px">
   <div class="card stat"><div class="label">AI operations recorded (all time)</div><div class="value">{{ total_operations }}</div></div>
   <div class="card stat stat-warn"><div class="label">Failed model calls (all time)</div><div class="value">{{ failed_operations }}</div></div>
+</div>
+<div class="card" style="margin-bottom:18px">
+  <div class="card-header">
+    <div>
+      <h2>Monthly AI usage report</h2>
+      <p class="muted">Generate and save a PDF summary for a completed month. Saved reports remain available in Saved reports.</p>
+    </div>
+  </div>
+  <div class="card-body">
+    <form method="post" action="{% url 'aiops:monthly_usage_report' %}" class="toolbar">
+      {% csrf_token %}
+      {% include "includes/field.html" with field=report_form.month %}
+      <button class="btn" type="submit">Generate and download PDF</button>
+    </form>
+    <p class="muted">Only completed months can be saved. Automatic generation requires the hosting environment to schedule the monthly report command.</p>
+  </div>
 </div>
 <section aria-labelledby="agent-analytics-title">
   <div class="page-header">
@@ -23,6 +40,83 @@
     <div class="card stat"><div class="label">Success rate</div><div class="value">{% if agent_analytics.success_rate != None %}{{ agent_analytics.success_rate|floatformat:1 }}%{% else %}—{% endif %}</div></div>
     <div class="card stat stat-warn"><div class="label">Failed calls</div><div class="value">{{ agent_analytics.failures }}</div></div>
     <div class="card stat"><div class="label">Average duration</div><div class="value">{% if agent_analytics.average_duration_ms != None %}{{ agent_analytics.average_duration_ms }} ms{% else %}—{% endif %}</div></div>
+  </div>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-header">
+      <div>
+        <h3>LangSmith traces and spans</h3>
+        <p class="muted">Project: {{ langsmith_observability.project_name }} · Last 30 days. Prompts and responses are excluded.</p>
+        <p class="muted" role="status">{{ langsmith_observability.message }}</p>
+      </div>
+    </div>
+    {% if langsmith_observability.status == "connected" %}
+    <div class="grid grid-2" style="padding:0 18px 18px">
+      <div class="card stat"><div class="label">Root runs</div><div class="value">{{ langsmith_observability.root_run_count }}</div></div>
+      <div class="card stat"><div class="label">Traces</div><div class="value">{{ langsmith_observability.trace_count }}</div></div>
+      <div class="card stat"><div class="label">Child spans</div><div class="value">{{ langsmith_observability.span_count }}</div></div>
+      <div class="card stat stat-warn"><div class="label">Failed roots / spans</div><div class="value">{{ langsmith_observability.failed_root_runs }} / {{ langsmith_observability.failed_spans }}</div></div>
+      <div class="card stat"><div class="label">Average root duration</div><div class="value">{% if langsmith_observability.average_root_duration_ms != None %}{{ langsmith_observability.average_root_duration_ms }} ms{% else %}—{% endif %}</div></div>
+      <div class="card stat"><div class="label">Total tokens (LangSmith reported)</div><div class="value">{% if langsmith_observability.total_tokens != None %}{{ langsmith_observability.total_tokens }}{% else %}—{% endif %}</div></div>
+      <div class="card stat"><div class="label">Cost (LangSmith reported)</div><div class="value">{% if langsmith_observability.total_cost != None %}${{ langsmith_observability.total_cost|floatformat:6 }}{% else %}—{% endif %}</div></div>
+    </div>
+    {% if langsmith_observability.truncated %}<p class="muted" style="padding:0 18px 12px">The 5,000-run query limit was reached; displayed totals are lower bounds.</p>{% endif %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Root run / trace ID</th><th>Type</th><th>Status</th><th>Spans</th><th>Started</th><th>Duration</th></tr></thead>
+        <tbody>
+          {% for trace in langsmith_observability.recent_traces %}
+          <tr>
+            <td><a href="{{ trace.url }}" target="_blank" rel="noopener noreferrer"><code>{{ trace.trace_id }}</code></a></td>
+            <td>{{ trace.run_type }}</td>
+            <td>{{ trace.status }}</td>
+            <td>{{ trace.span_count }}</td>
+            <td>{{ trace.start_time }}</td>
+            <td>{% if trace.duration_ms != None %}{{ trace.duration_ms }} ms{% else %}—{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="empty">No root runs were recorded in LangSmith for this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="card-body">
+      <p>Configure <code>LANGSMITH_API_KEY</code> to load root runs, traces, and spans. LangSmith connection failures are shown here without interrupting the AI dashboard.</p>
+    </div>
+    {% endif %}
+  </div>
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-header">
+      <div>
+        <h3>Public summary cache</h3>
+        <p class="muted">Last 30 days. Cache hits reuse a public summary without calling Gemini; cache misses are tracked separately from Gemini calls. No visitor identities or summary text are included.</p>
+      </div>
+    </div>
+    <div class="grid grid-2" style="padding:0 18px 18px">
+      <div class="card stat"><div class="label">Summary requests</div><div class="value">{{ summary_cache_analytics.requests }}</div></div>
+      <div class="card stat"><div class="label">Cache hit rate</div><div class="value">{% if summary_cache_analytics.hit_rate != None %}{{ summary_cache_analytics.hit_rate|floatformat:1 }}%{% else %}—{% endif %}</div></div>
+      <div class="card stat"><div class="label">Cache hits / misses</div><div class="value">{{ summary_cache_analytics.hits }} / {{ summary_cache_analytics.misses }}</div></div>
+      <div class="card stat"><div class="label">Stale entries discarded</div><div class="value">{{ summary_cache_analytics.invalidations }}</div></div>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Summary type</th><th>Requests</th><th>Hits</th><th>Misses</th><th>Hit rate</th><th>Stale entries discarded</th></tr></thead>
+        <tbody>
+          {% for item in summary_cache_analytics.by_type %}
+          <tr>
+            <td>{{ item.label }}</td>
+            <td>{{ item.requests }}</td>
+            <td>{{ item.hits }}</td>
+            <td>{{ item.misses }}</td>
+            <td>{% if item.hit_rate != None %}{{ item.hit_rate|floatformat:1 }}%{% else %}—{% endif %}</td>
+            <td>{{ item.invalidations }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="empty">No public summary-cache activity recorded for this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
   <div class="card" style="margin-bottom:18px">
     <div class="card-header">
@@ -83,6 +177,7 @@
       </div>
       <div class="card-body">
         {% if agent.operation_labels %}<p><strong>Logged operation:</strong> {{ agent.operation_labels }}</p>{% endif %}
+        <p><strong>Available to:</strong> {{ agent.available_to }}</p>
         <h4>Tools and what they do</h4>
         <ul>
           {% for tool in agent.tools %}

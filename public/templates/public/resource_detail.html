@@ -8,9 +8,26 @@
     <p class="muted">Effective {{ document.effective_date|date:"F j, Y" }}</p>
     {{ document.body|simple_markdown }}
   </div></article>
-  <aside class="card">
-    <div class="card-header"><h3>More resources</h3></div>
-    <ul class="list">{% for doc in others %}<li><a href="{{ doc.get_absolute_url }}">{{ doc.title }}</a></li>{% endfor %}</ul>
+  <aside class="resource-detail-aside">
+    {% if summary_available %}
+    <details class="card policy-summary-widget" {% if summary_form.errors %}open{% endif %}>
+      <summary class="policy-summary-trigger">
+        <span class="policy-summary-badge" aria-hidden="true">AI</span>
+        <span class="policy-summary-trigger-copy">
+          <strong>AI policy summary</strong>
+          <span>Get a concise PDF of this page</span>
+        </span>
+      </summary>
+      <div class="policy-summary-content">
+        <p>Choose to download the summary or email it to yourself. It is a reading aid, not a replacement for the full policy.</p>
+        {% include "public/_summary_delivery_form.html" %}
+      </div>
+    </details>
+    {% endif %}
+    <section class="card">
+      <div class="card-header"><h3>More resources</h3></div>
+      <ul class="list">{% for doc in others %}<li><a href="{{ doc.get_absolute_url }}">{{ doc.title }}</a></li>{% endfor %}</ul>
+    </section>
   </aside>
 </div>
 {% endblock %}

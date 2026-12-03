@@ -1,0 +1,14 @@
+{% extends "admin/base.html" %}
+
+{% block title %}{{ title }} | Alderwick administration{% endblock %}
+
+{% block branding %}
+<h1 id="site-name"><a href="{% url 'admin:index' %}">Alderwick Family Health administration</a></h1>
+{% endblock %}
+
+{% block nav-global %}
+{{ block.super }}
+{% if request.user.role == "admin" %}
+<a href="{% url 'audit:ai_audit_review' %}">AI audit review</a>
+{% endif %}
+{% endblock %}

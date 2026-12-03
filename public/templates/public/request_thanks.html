@@ -1,10 +1,34 @@
 {% extends "layouts/public.html" %}
 {% block title %}Request Received | Alderwick Family Health{% endblock %}
 {% block content %}
-<div class="card" style="max-width:640px;margin:0 auto"><div class="card-body empty-lg empty">
-  <h1>Thank you. We received your request.</h1>
-  <p>Your reference number is <strong style="font-size:1.2rem;color:#13324a">{{ reference }}</strong>.</p>
-  <p>Our patient services team will contact you within one business day. If your symptoms get worse, call {{ practice.nurse_line }}, or 911 in an emergency.</p>
-  <a class="btn btn-secondary" href="{% url 'public:home' %}">Back to home</a>
-</div></div>
+<div class="appointment-confirmation">
+  <section class="card appointment-confirmation-card" aria-labelledby="request-confirmation-title">
+    <div class="card-body appointment-confirmation-body">
+      <p class="appointment-confirmation-eyebrow">Request received</p>
+      <h1 id="request-confirmation-title">Thank you. We received your request.</h1>
+      <div class="appointment-reference">
+        <span>Reference number</span>
+        <strong>{{ reference }}</strong>
+      </div>
+      <p class="appointment-confirmation-message">Our patient services team will contact you within one business day.</p>
+      <p class="appointment-confirmation-safety">If your symptoms get worse, call {{ practice.nurse_line }}, or 911 in an emergency.</p>
+      <a class="btn btn-secondary appointment-confirmation-link" href="{% url 'public:home' %}">Back to home</a>
+    </div>
+  </section>
+  {% if appointment_summary_available %}
+  <section class="card public-summary-card appointment-summary-card" aria-labelledby="appointment-summary-title">
+    <div class="card-body">
+      <p class="appointment-summary-eyebrow">Optional AI summary</p>
+      <h2 id="appointment-summary-title">Want a short summary of your request?</h2>
+      <p class="appointment-summary-intro">Create a concise PDF to download now or email to yourself.</p>
+      <div class="appointment-summary-privacy">
+        <strong>Privacy first</strong>
+        <p>Gemini gets only your selected specialty, provider, and clinic. Your name, date of birth, contact details, insurance, and reason for visit stay private.</p>
+      </div>
+      <p class="appointment-summary-note">This summarizes your request; it does not confirm an appointment.</p>
+      {% include "public/_summary_delivery_form.html" %}
+    </div>
+  </section>
+  {% endif %}
+</div>
 {% endblock %}

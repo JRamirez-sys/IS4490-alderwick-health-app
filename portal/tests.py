@@ -326,6 +326,28 @@ class PortalMessagingTests(PortalTestCase):
         self.assertNotContains(page, 'id="portal-page-translate-button"')
         self.assertNotContains(thread_page, "Translate with AI")
 
+    @mock.patch("clinic.gemini.generate_text")
+    def test_luis_cannot_translate_when_ai_translation_is_disabled(self, generate_text):
+        self.patient.first_name = "Luis"
+        self.patient.last_name = "Hernandez"
+        self.patient.preferred_language = "Spanish"
+        self.patient.save(update_fields=["first_name", "last_name", "preferred_language"])
+        AIConfiguration.objects.create(translation_enabled=False)
+        thread = make_thread(patient=self.patient, category="clinical")
+        message = thread.messages.get()
+
+        page = self.client.get(reverse("portal:dashboard"))
+        thread_page = self.client.get(reverse("portal:thread", args=[thread.pk]))
+        response = self.client.post(
+            reverse("portal:translate_message", args=[thread.pk, message.pk]),
+            follow=True,
+        )
+
+        self.assertNotContains(page, 'id="portal-page-translate-button"')
+        self.assertNotContains(thread_page, "Translate with AI")
+        self.assertContains(response, "AI translation has been disabled")
+        generate_text.assert_not_called()
+
     def test_patient_cannot_translate_another_patients_message(self):
         thread = make_thread(patient=self.other)
         message = thread.messages.get()

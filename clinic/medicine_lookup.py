@@ -4,8 +4,8 @@ import json
 import logging
 import re
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urljoin, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, build_opener
 
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -21,6 +21,7 @@ from audit.utils import log_event
 from clinic import gemini
 from clinic.models import Allergy, Provider
 from clinic.services import patients_for_provider
+from clinic.web_grounding import NoRedirectHandler, grounded_sources, is_trusted_source
 
 medicine_lookup_required = role_required(User.Role.FRONT_OFFICE, User.Role.DOCTOR)
 doctor_allergy_lookup_required = role_required(User.Role.DOCTOR)
@@ -29,7 +30,6 @@ MAX_MEDICINE_LENGTH = 120
 MAX_REQUEST_LENGTH = 1_000
 MAX_ANSWER_LENGTH = 6_000
 MAX_SOURCES = 6
-GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
 DAILYMED_HOST = "dailymed.nlm.nih.gov"
 TRUSTED_SOURCE_DOMAINS = ("dailymed.nlm.nih.gov", "fda.gov", "medlineplus.gov", "nih.gov")
 PATIENT_DATA_PATTERN = re.compile(
@@ -66,94 +66,15 @@ def _validate_medicine(payload):
 
 
 def _is_trusted_source(url):
-    parsed = urlparse(url)
-    try:
-        port = parsed.port
-    except ValueError:
-        return False
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or port not in (None, 443)
-    ):
-        return False
-
-    host = parsed.hostname.lower()
-    return any(host == domain or host.endswith(f".{domain}") for domain in TRUSTED_SOURCE_DOMAINS)
-
-
-class _NoRedirectHandler(HTTPRedirectHandler):
-    def redirect_request(self, request, file, code, message, headers, new_url):
-        return None
-
-
-def _resolve_grounding_source(url):
-    if _is_trusted_source(url):
-        return url
-
-    parsed = urlparse(url)
-    try:
-        port = parsed.port
-    except ValueError:
-        return None
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname != GROUNDING_REDIRECT_HOST
-        or parsed.username
-        or parsed.password
-        or port not in (None, 443)
-        or not parsed.path.startswith("/grounding-api-redirect/")
-    ):
-        return None
-
-    request = Request(url, method="HEAD")
-    try:
-        with build_opener(_NoRedirectHandler).open(request, timeout=3) as response:
-            destination = response.geturl()
-    except HTTPError as exc:
-        try:
-            if exc.code not in (301, 302, 303, 307, 308):
-                logger.warning("grounding_source_resolution_failed status=%s", exc.code)
-                return None
-            location = exc.headers.get("Location")
-            if not location:
-                return None
-            destination = urljoin(url, location)
-        finally:
-            exc.close()
-    except (URLError, TimeoutError) as exc:
-        logger.warning("grounding_source_resolution_failed error=%s", type(exc).__name__)
-        return None
-
-    return destination if _is_trusted_source(destination) else None
+    return is_trusted_source(url, TRUSTED_SOURCE_DOMAINS)
 
 
 def _grounded_sources(response):
-    sources = []
-    seen_urls = set()
-    for candidate in response.candidates or []:
-        metadata = candidate.grounding_metadata
-        if metadata is None:
-            continue
-        for chunk in metadata.grounding_chunks or []:
-            web_source = chunk.web
-            if web_source is None or not web_source.uri:
-                continue
-            source_url = _resolve_grounding_source(web_source.uri)
-            if source_url is None or source_url in seen_urls:
-                continue
-            seen_urls.add(source_url)
-            sources.append(
-                {
-                    "title": (web_source.title or urlparse(source_url).hostname or "Source")[:200],
-                    "url": source_url,
-                }
-            )
-            if len(sources) == MAX_SOURCES:
-                return sources
-    return sources
+    return grounded_sources(
+        response,
+        trusted_domains=TRUSTED_SOURCE_DOMAINS,
+        max_sources=MAX_SOURCES,
+    )
 
 
 def _dailymed_setid(url):
@@ -193,7 +114,7 @@ def _official_dailymed_image(medicine, sources):
     media_url = f"https://{DAILYMED_HOST}/dailymed/services/v2/spls/{setid}/media.json"
     request = Request(media_url, headers={"Accept": "application/json"})
     try:
-        with build_opener(_NoRedirectHandler).open(request, timeout=3) as response:
+        with build_opener(NoRedirectHandler).open(request, timeout=3) as response:
             payload = response.read(64_001)
     except HTTPError as exc:
         logger.warning("dailymed_image_lookup_failed status=%s", exc.code)

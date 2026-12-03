@@ -1,10 +1,16 @@
 import datetime
 import json
+from types import SimpleNamespace
+from unittest import mock
 
-from django.test import TestCase
+from django.core.cache import cache
+from django.utils import timezone
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from clinic.models import OfficeHours
+from aiops.models import AIOperation
+from clinic import gemini
+from clinic.models import OfficeHours, PolicyDocument
 from clinic.testing import make_office, make_plan, make_provider, make_specialty, make_user
 
 from . import engine
@@ -64,6 +70,16 @@ class EngineTests(ChatbotDataMixin, TestCase):
         self.assertEqual(reply.intent, "providers")
         self.assertIn("speak Spanish", reply.text)
 
+    def test_unlisted_requested_language_is_still_checked(self):
+        for question in (
+            "Do you have doctors who speak French?",
+            "Do you have French-speaking doctors?",
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(question)
+                self.assertEqual(reply.intent, "providers")
+                self.assertIn("0 of our providers speak French", reply.text)
+
     def test_booking_links_to_request_form(self):
         reply = self.ask("How do I book an appointment?")
         self.assertEqual(reply.intent, "booking")
@@ -105,6 +121,11 @@ class EngineTests(ChatbotDataMixin, TestCase):
 class MessageEndpointTests(ChatbotDataMixin, TestCase):
     url = reverse("chatbot:message")
 
+    def setUp(self):
+        patcher = mock.patch("chatbot.engine.gemini.generate_text", return_value="")
+        self.generate = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def post(self, payload):
         return self.client.post(self.url, json.dumps(payload), content_type="application/json")
 
@@ -115,6 +136,249 @@ class MessageEndpointTests(ChatbotDataMixin, TestCase):
         self.assertEqual(data["intent"], "insurance")
         self.assertIn("reply", data)
         self.assertIn("links", data)
+        self.assertIn("sources", data)
+
+    def test_provider_language_question_uses_public_rag_without_sending_raw_message(self):
+        french_provider = make_provider(
+            office=self.office,
+            specialty=self.specialty,
+            plans=[self.plan],
+            with_user=False,
+            first_name="Amelie",
+            last_name="French",
+            languages="English, French",
+        )
+        question = "Do you have doctors who speak French? Jane Doe has an autoimmune disease."
+        with mock.patch(
+            "chatbot.engine.gemini.generate_text",
+            return_value="Yes. Amelie French is listed as speaking French.",
+        ) as generate:
+            response = self.post({"message": question})
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["reply"], "Yes. Amelie French is listed as speaking French.")
+        prompt = generate.call_args.args[0]
+        prompt_data = json.loads(prompt)
+        self.assertEqual(prompt_data["visitor_request"]["requested_language"], "French")
+        self.assertEqual(
+            prompt_data["retrieved_website_information"]["matching_provider_count"],
+            1,
+        )
+        self.assertEqual(
+            prompt_data["retrieved_website_information"]["public_provider_listings"][0]["name"],
+            french_provider.display_name,
+        )
+        self.assertNotIn("Jane Doe", prompt)
+        self.assertNotIn("autoimmune disease", prompt)
+        self.assertNotIn(question, prompt)
+        self.assertEqual(
+            generate.call_args.kwargs["operation"],
+            AIOperation.Operation.PUBLIC_VISITOR_CHAT_RAG,
+        )
+        self.assertEqual(generate.call_args.kwargs["actor_role"], "public_visitor")
+        self.assertEqual(generate.call_args.kwargs["max_output_tokens"], 200)
+
+    def test_rag_retrieves_published_policy_content(self):
+        PolicyDocument.objects.create(
+            title="Appointment Cancellation Policy",
+            slug="cancellation-no-show",
+            category=PolicyDocument.Category.PATIENT_POLICY,
+            summary="How to cancel or reschedule.",
+            body="Please give at least 24 hours' notice to cancel or reschedule.",
+            effective_date=datetime.date(2026, 1, 1),
+        )
+        with mock.patch(
+            "chatbot.engine.gemini.generate_text",
+            return_value="Please give at least 24 hours' notice.",
+        ) as generate:
+            response = self.post({"message": "How much notice do I need to cancel?"})
+
+        self.assertEqual(response.status_code, 200)
+        prompt = json.loads(generate.call_args.args[0])
+        self.assertEqual(
+            prompt["retrieved_website_information"]["published_policy_pages"][0]["title"],
+            "Appointment Cancellation Policy",
+        )
+        self.assertIn(
+            "24 hours' notice",
+            prompt["retrieved_website_information"]["published_policy_pages"][0]["published_page_excerpt"],
+        )
+
+    def test_rag_does_not_retrieve_private_policy_content(self):
+        PolicyDocument.objects.create(
+            title="Internal Billing Draft",
+            slug="insurance-billing",
+            category=PolicyDocument.Category.BILLING,
+            summary="Private draft.",
+            body="Private billing instructions.",
+            effective_date=datetime.date(2026, 1, 1),
+            is_public=False,
+        )
+        with mock.patch(
+            "chatbot.engine.gemini.generate_text",
+            return_value="Call our billing office with questions.",
+        ) as generate:
+            response = self.post({"message": "How do I pay a bill?"})
+
+        self.assertEqual(response.status_code, 200)
+        prompt = json.loads(generate.call_args.args[0])
+        self.assertNotIn("published_policy_pages", prompt["retrieved_website_information"])
+        self.assertNotIn("Internal Billing Draft", generate.call_args.args[0])
+        self.assertNotIn("Private billing instructions", generate.call_args.args[0])
+
+    def test_gemini_failure_falls_back_to_public_website_answer(self):
+        with mock.patch(
+            "chatbot.engine.gemini.generate_text",
+            side_effect=gemini.GeminiError("Gemini unavailable."),
+        ):
+            response = self.post({"message": "Do you have doctors who speak French?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("AI response is temporarily unavailable", response.json()["reply"])
+        self.assertIn("0 of our providers speak French", response.json()["reply"])
+
+    def test_medical_advice_question_is_not_sent_to_gemini(self):
+        response = self.post({"message": "Should I take ibuprofen for my rash?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["intent"], "medical_advice")
+        self.generate.assert_not_called()
+
+    def test_per_session_gemini_limit_uses_rule_based_answer(self):
+        session = self.client.session
+        session["chatbot_public_gemini_request_times"] = [
+            timezone.now().timestamp() for _ in range(5)
+        ]
+        session.save()
+
+        response = self.post({"message": "Do you have doctors who speak French?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("AI chat usage limit", response.json()["reply"])
+        self.assertIn("0 of our providers speak French", response.json()["reply"])
+        self.generate.assert_not_called()
+
+    @override_settings(PUBLIC_CHAT_GEMINI_DAILY_LIMIT=1)
+    def test_daily_gemini_limit_blocks_calls_after_the_configured_budget(self):
+        cache_key = f"chatbot:public-gemini:{timezone.localdate().isoformat()}"
+        cache.delete(cache_key)
+        try:
+            first = self.post({"message": "Do you have doctors who speak French?"})
+            second = self.post({"message": "Do you have doctors who speak French?"})
+        finally:
+            cache.delete(cache_key)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertIn("AI chat usage limit", second.json()["reply"])
+        self.assertEqual(self.generate.call_count, 1)
+
+    def test_specialty_definitions_use_grounded_search_and_show_trusted_sources(self):
+        examples = (
+            ("Dermatology", "dermatology", "https://www.aad.org/public/about-dermatology"),
+            ("Internal Medicine", "internal-medicine", "https://www.acponline.org/about-acp/about-internal-medicine"),
+        )
+        for name, slug, source_url in examples:
+            with self.subTest(specialty=name):
+                specialty = make_specialty(name=name, slug=slug)
+                make_provider(office=self.office, specialty=specialty, plans=[self.plan])
+                generated = SimpleNamespace(
+                    text=f"{name} is a medical specialty.",
+                    candidates=[
+                        SimpleNamespace(
+                            grounding_metadata=SimpleNamespace(
+                                grounding_chunks=[
+                                    SimpleNamespace(
+                                        web=SimpleNamespace(uri=source_url, title=f"{name} information")
+                                    )
+                                ]
+                            )
+                        )
+                    ],
+                )
+                with mock.patch(
+                    "chatbot.engine.gemini.generate_with_google_search",
+                    return_value=generated,
+                ) as search:
+                    response = self.post({"message": f"What is {name.lower()}?"})
+
+                self.assertEqual(response.status_code, 200)
+                data = response.json()
+                self.assertEqual(data["reply"], f"{name} is a medical specialty.")
+                self.assertEqual(data["sources"][0]["url"], source_url)
+                self.assertEqual(json.loads(search.call_args.args[0]), {"specialty": name})
+                self.assertEqual(
+                    search.call_args.kwargs["operation"],
+                    AIOperation.Operation.PUBLIC_SPECIALTY_SEARCH,
+                )
+                self.assertEqual(search.call_args.kwargs["actor_role"], "public_visitor")
+
+    def test_symptom_details_are_not_sent_to_public_web_search(self):
+        specialty = make_specialty(name="Dermatology", slug="dermatology")
+        make_provider(office=self.office, specialty=specialty, plans=[self.plan])
+        with mock.patch("chatbot.engine.gemini.generate_with_google_search") as search:
+            response = self.post({"message": "What is dermatology for my rash?"})
+
+        self.assertEqual(response.status_code, 200)
+        search.assert_not_called()
+
+    def test_untrusted_grounding_sources_fall_back_to_directory_answer(self):
+        specialty = make_specialty(name="Dermatology", slug="dermatology")
+        make_provider(office=self.office, specialty=specialty, plans=[self.plan])
+        generated = SimpleNamespace(
+            text="Unverified description.",
+            candidates=[
+                SimpleNamespace(
+                    grounding_metadata=SimpleNamespace(
+                        grounding_chunks=[
+                            SimpleNamespace(
+                                web=SimpleNamespace(
+                                    uri="https://health-info.example/dermatology",
+                                    title="Unverified source",
+                                )
+                            )
+                        ]
+                    )
+                )
+            ],
+        )
+        with mock.patch(
+            "chatbot.engine.gemini.generate_with_google_search",
+            return_value=generated,
+        ):
+            response = self.post({"message": "What is dermatology?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("couldn't retrieve a verified web explanation", response.json()["reply"])
+        self.assertEqual(response.json()["sources"], [])
+
+    def test_gemini_search_failure_keeps_directory_answer(self):
+        specialty = make_specialty(name="Dermatology", slug="dermatology")
+        make_provider(office=self.office, specialty=specialty, plans=[self.plan])
+        with mock.patch(
+            "chatbot.engine.gemini.generate_with_google_search",
+            side_effect=gemini.GeminiError("Gemini unavailable."),
+        ):
+            response = self.post({"message": "What is dermatology?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("couldn't retrieve a verified web explanation", response.json()["reply"])
+
+    def test_short_term_web_search_limit_falls_back_without_calling_gemini(self):
+        specialty = make_specialty(name="Dermatology", slug="dermatology")
+        make_provider(office=self.office, specialty=specialty, plans=[self.plan])
+        session = self.client.session
+        session["chatbot_specialty_search_times"] = [
+            timezone.now().timestamp() for _ in range(5)
+        ]
+        session.save()
+        with mock.patch("chatbot.engine.gemini.generate_with_google_search") as search:
+            response = self.post({"message": "What is dermatology?"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("short-term web search limit", response.json()["reply"])
+        search.assert_not_called()
 
     def test_empty_message_rejected(self):
         self.assertEqual(self.post({"message": "  "}).status_code, 400)
@@ -136,8 +400,9 @@ class ContactEndpointTests(ChatbotDataMixin, TestCase):
     url = reverse("chatbot:contact")
 
     def test_creates_request_with_last_topic(self):
-        self.client.post(reverse("chatbot:message"), json.dumps({"message": "billing question"}),
-                         content_type="application/json")
+        with mock.patch("chatbot.engine.gemini.generate_text", return_value=""):
+            self.client.post(reverse("chatbot:message"), json.dumps({"message": "billing question"}),
+                             content_type="application/json")
         response = self.client.post(self.url, {"name": "Rae Visitor", "phone": "(801) 555-0123",
                                                "message": "Can someone call me about a bill?"})
         self.assertEqual(response.status_code, 200)
@@ -171,10 +436,135 @@ class HomepageWidgetTests(TestCase):
         response = self.client.get(reverse("public:home"))
         self.assertContains(response, 'id="chatbot"')
         self.assertContains(response, "chatbot/chatbot.js")
+        self.assertContains(response, "not your full message")
 
     def test_widget_is_not_on_other_pages(self):
         response = self.client.get(reverse("public:insurance"))
         self.assertNotContains(response, 'id="chatbot"')
+
+
+class PublicProviderConciergeTests(ChatbotDataMixin, TestCase):
+    url = reverse("chatbot:provider_concierge")
+
+    def _filters(self, **overrides):
+        filters = {
+            "specialty": self.specialty.slug,
+            "office": "",
+            "insurance": "",
+            "language": "",
+            "telehealth": "",
+            "accepting_new_patients": "",
+        }
+        filters.update(overrides)
+        return filters
+
+    def _run_local_tool(self, _tool_name, tool, **_kwargs):
+        return tool()
+
+    def test_homepage_links_to_guided_provider_concierge(self):
+        homepage = self.client.get(reverse("public:home"))
+        self.assertContains(homepage, reverse("chatbot:provider_concierge"))
+        self.assertContains(homepage, 'class="btn"')
+        self.assertContains(homepage, "Try the AI provider concierge")
+        self.assertContains(homepage, "Gemini summarizes matching public provider listings")
+        self.assertContains(homepage, "does not provide medical advice or book appointments")
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "AI provider concierge")
+        self.assertNotContains(response, 'name="message"')
+        self.assertContains(response, "Please do not enter health details")
+
+    def test_gemini_summarizes_only_selected_filters_and_public_provider_listings(self):
+        payload = self._filters(message="Patient Jane Doe has these symptoms.")
+        with (
+            mock.patch(
+                "chatbot.concierge.gemini.run_tool_call",
+                side_effect=self._run_local_tool,
+            ),
+            mock.patch(
+                "chatbot.concierge.gemini.generate_text",
+                return_value='{"summary":"A pediatrics provider is listed at the clinic."}',
+            ) as generate,
+        ):
+            response = self.client.post(self.url, payload)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "A pediatrics provider is listed at the clinic.")
+        self.assertContains(response, self.provider.display_name)
+        self.assertContains(response, "Continue to request form")
+        prompt = generate.call_args.args[0]
+        self.assertNotIn("Jane Doe", prompt)
+        self.assertNotIn("symptoms", prompt)
+        self.assertEqual(
+            generate.call_args.kwargs["operation"],
+            "public_provider_concierge",
+        )
+        self.assertEqual(generate.call_args.kwargs["actor_role"], "public_visitor")
+        request_form = self.client.get(
+            reverse("public:request_appointment"),
+            {"provider": self.provider.slug},
+        )
+        self.assertEqual(
+            request_form.context["form"]["preferred_provider"].value(),
+            self.provider.pk,
+        )
+
+    def test_invalid_filters_are_rejected_without_search_or_gemini(self):
+        with (
+            mock.patch("chatbot.concierge.gemini.run_tool_call") as search,
+            mock.patch("chatbot.concierge.gemini.generate_text") as generate,
+        ):
+            response = self.client.post(self.url, self._filters(specialty="not-a-public-specialty"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Select a valid choice")
+        search.assert_not_called()
+        generate.assert_not_called()
+
+    def test_no_matching_provider_skips_gemini(self):
+        with (
+            mock.patch(
+                "chatbot.concierge.gemini.run_tool_call",
+                side_effect=self._run_local_tool,
+            ),
+            mock.patch("chatbot.concierge.gemini.generate_text") as generate,
+        ):
+            response = self.client.post(self.url, self._filters(telehealth="no"))
+
+        self.assertContains(response, "No matches found")
+        generate.assert_not_called()
+
+    def test_gemini_failure_keeps_directory_results_and_surfaces_message(self):
+        with (
+            mock.patch(
+                "chatbot.concierge.gemini.run_tool_call",
+                side_effect=self._run_local_tool,
+            ),
+            mock.patch(
+                "chatbot.concierge.gemini.generate_text",
+                side_effect=gemini.GeminiError("Gemini unavailable."),
+            ),
+        ):
+            response = self.client.post(self.url, self._filters())
+
+        self.assertContains(response, "The AI summary is temporarily unavailable")
+        self.assertContains(response, self.provider.display_name)
+
+    def test_session_limit_prevents_excess_gemini_requests(self):
+        session = self.client.session
+        session["provider_concierge_request_times"] = [
+            timezone.now().timestamp() for _ in range(5)
+        ]
+        session.save()
+        with (
+            mock.patch("chatbot.concierge.gemini.run_tool_call") as search,
+            mock.patch("chatbot.concierge.gemini.generate_text") as generate,
+        ):
+            response = self.client.post(self.url, self._filters())
+
+        self.assertContains(response, "reached the short-term search limit")
+        search.assert_not_called()
+        generate.assert_not_called()
 
 
 class StaffQueueTests(TestCase):

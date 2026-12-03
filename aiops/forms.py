@@ -1,4 +1,6 @@
 from django import forms
+from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from clinic.seed_content import LANGUAGES
 
@@ -45,3 +47,21 @@ class AIConfigurationDraftForm(forms.Form):
         if cleaned_data.get("translation_enabled") and not cleaned_data.get("target_languages"):
             self.add_error("target_languages", "Select at least one language while translation is enabled.")
         return cleaned_data
+
+
+class MonthlyAIUsageReportForm(forms.Form):
+    month = forms.DateField(
+        label="Report month",
+        input_formats=["%Y-%m"],
+        widget=forms.DateInput(
+            attrs={"type": "month", "class": "input"},
+            format="%Y-%m",
+        ),
+    )
+
+    def clean_month(self):
+        month = self.cleaned_data["month"]
+        current_month = timezone.localdate().replace(day=1)
+        if month >= current_month:
+            raise ValidationError("Select a completed month.")
+        return month

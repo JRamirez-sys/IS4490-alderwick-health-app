@@ -68,6 +68,16 @@ def approved_model_names():
     return tuple(dict.fromkeys(models))
 
 
+def configured_model_name():
+    from aiops.models import AIConfiguration
+
+    configuration = AIConfiguration.objects.filter(pk=1).first()
+    selected_model = configuration.selected_model if configuration and configuration.selected_model else model_name()
+    if selected_model not in approved_model_names():
+        raise GeminiError("The configured Gemini model is not on the approved model list.")
+    return selected_model
+
+
 def _translation_configuration(target_language):
     from aiops.models import AIConfiguration
 
@@ -117,6 +127,14 @@ def get_client():
 
 def langsmith_api_key():
     return os.environ.get("LANGSMITH_API_KEY") or os.environ.get("langsmithkey") or ""
+
+
+def langsmith_project_name():
+    return (
+        os.environ.get("LANGSMITH_PROJECT")
+        or os.environ.get("LANGCHAIN_PROJECT")
+        or "alderwick-health"
+    )
 
 
 @lru_cache(maxsize=1)
@@ -254,7 +272,7 @@ def run_agent_turn(
 
     with tracing_context(
         client=langsmith_client,
-        project_name="alderwick-health",
+        project_name=langsmith_project_name(),
         enabled=True,
     ):
         return _traced_agent_turn(
@@ -294,7 +312,7 @@ def run_tool_call(
     try:
         with tracing_context(
             client=langsmith_client,
-            project_name="alderwick-health",
+            project_name=langsmith_project_name(),
             enabled=True,
         ):
             traced = _traced_application_tool(
@@ -355,6 +373,7 @@ def _generate_content(
     system_instruction=None,
     model=None,
     response_mime_type=None,
+    max_output_tokens=None,
     tools=None,
     operation="text_generation",
     actor_role="",
@@ -368,6 +387,8 @@ def _generate_content(
         config_values["system_instruction"] = system_instruction
     if response_mime_type:
         config_values["response_mime_type"] = response_mime_type
+    if max_output_tokens is not None:
+        config_values["max_output_tokens"] = max_output_tokens
     if tools is not None:
         config_values["tools"] = tools
     config = types.GenerateContentConfig(**config_values) if config_values else None
@@ -384,7 +405,7 @@ def _generate_content(
             else:
                 with tracing_context(
                     client=langsmith_client,
-                    project_name="alderwick-health",
+                    project_name=langsmith_project_name(),
                     enabled=True,
                 ):
                     response = _traced_generate_content(
@@ -443,6 +464,7 @@ def generate_text(
     system_instruction=None,
     model=None,
     response_mime_type=None,
+    max_output_tokens=None,
     operation="text_generation",
     actor_role="",
     target_language="",
@@ -454,6 +476,7 @@ def generate_text(
         system_instruction=system_instruction,
         model=model,
         response_mime_type=response_mime_type,
+        max_output_tokens=max_output_tokens,
         operation=operation,
         actor_role=actor_role,
         target_language=target_language,
@@ -556,6 +579,7 @@ def generate_with_google_search(
     *,
     system_instruction=None,
     model=None,
+    max_output_tokens=None,
     operation="text_generation",
     actor_role="",
     input_count=1,
@@ -565,6 +589,7 @@ def generate_with_google_search(
         prompt,
         system_instruction=system_instruction,
         model=model,
+        max_output_tokens=max_output_tokens,
         tools=[types.Tool(google_search=types.GoogleSearch())],
         operation=operation,
         actor_role=actor_role,

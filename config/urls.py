@@ -5,6 +5,7 @@ admin.site.site_header = "Alderwick Family Health administration"
 admin.site.site_title = "Alderwick admin"
 
 urlpatterns = [
+    path("admin/ai-audit-review/", include("audit.urls")),
     path("admin/", admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("portal/", include("portal.urls")),

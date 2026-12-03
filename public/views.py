@@ -1,14 +1,31 @@
+import logging
+import smtplib
+
+from django.conf import settings
+from django.contrib import messages
+from django.core.mail import EmailMessage
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from audit.models import AuditLog
 from audit.utils import log_event
-from clinic.models import InsurancePlan, Office, PolicyDocument, Provider, Specialty
+from clinic import gemini
+from clinic.models import AppointmentRequest, InsurancePlan, Office, PolicyDocument, Provider, Specialty
 from clinic.services import available_slots, next_available_slot
 
-from .forms import AppointmentRequestForm
+from . import ai_summaries
+from .forms import AISummaryDeliveryForm, AppointmentRequestForm
+
+logger = logging.getLogger("alderwick.public")
+
+SUMMARY_RATE_KEY = "public_ai_summary_requests"
+SUMMARY_RATE_WINDOW_SECONDS = 15 * 60
+SUMMARY_MAX_REQUESTS_PER_WINDOW = 5
 
 
 def home(request):
@@ -103,7 +120,7 @@ def location_detail(request, slug):
     return render(request, "public/location_detail.html", {"office": office, "providers": providers})
 
 
-def insurance_list(request):
+def _insurance_matrix():
     plans = InsurancePlan.objects.filter(is_active=True).annotate(provider_count=Count("providers"))
     specialties = Specialty.objects.all()
     matrix = []
@@ -112,7 +129,33 @@ def insurance_list(request):
             plan.providers.filter(is_active=True).values_list("specialty__name", flat=True).distinct()
         )
         matrix.append((plan, [(s, s.name in accepted) for s in specialties]))
-    return render(request, "public/insurance.html", {"matrix": matrix, "specialties": specialties})
+    return matrix, specialties
+
+
+def _insurance_page_context(summary_form=None):
+    matrix, specialties = _insurance_matrix()
+    return {
+        "matrix": matrix,
+        "specialties": specialties,
+        "summary_form": summary_form or AISummaryDeliveryForm(),
+        "summary_url": reverse("public:insurance_summary"),
+    }
+
+
+def _insurance_summary_plan_data(matrix):
+    return [
+        {
+            "plan": plan.name,
+            "carrier": plan.carrier,
+            "plan_type": plan.get_plan_type_display(),
+            "accepted_specialties": [specialty.name for specialty, accepted in row if accepted],
+        }
+        for plan, row in matrix
+    ]
+
+
+def insurance_list(request):
+    return render(request, "public/insurance.html", _insurance_page_context())
 
 
 def resource_list(request):
@@ -126,7 +169,143 @@ def resource_list(request):
 def resource_detail(request, slug):
     document = get_object_or_404(PolicyDocument, slug=slug, is_public=True)
     others = PolicyDocument.objects.filter(is_public=True).exclude(pk=document.pk)
-    return render(request, "public/resource_detail.html", {"document": document, "others": others})
+    return render(
+        request,
+        "public/resource_detail.html",
+        {
+            "document": document,
+            "others": others,
+            "summary_available": True,
+            "summary_form": AISummaryDeliveryForm(),
+            "summary_url": reverse("public:resource_summary", args=[slug]),
+        },
+    )
+
+
+def _summary_rate_limit_allows(request):
+    now = timezone.now().timestamp()
+    recent_requests = [
+        timestamp
+        for timestamp in request.session.get(SUMMARY_RATE_KEY, [])
+        if isinstance(timestamp, (int, float))
+        and 0 <= now - timestamp < SUMMARY_RATE_WINDOW_SECONDS
+    ]
+    if len(recent_requests) >= SUMMARY_MAX_REQUESTS_PER_WINDOW:
+        request.session[SUMMARY_RATE_KEY] = recent_requests
+        return False
+    recent_requests.append(now)
+    request.session[SUMMARY_RATE_KEY] = recent_requests
+    return True
+
+
+def _send_summary_email(request, form, *, pdf, return_url, template, context):
+    if form.cleaned_data["delivery"] != "email":
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = 'attachment; filename="alderwick-summary.pdf"'
+        return response
+
+    email = EmailMessage(
+        subject="Your Alderwick summary PDF",
+        body="Attached is the AI-generated summary PDF you requested.",
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[form.cleaned_data["email"]],
+    )
+    email.attach("alderwick-summary.pdf", pdf, "application/pdf")
+    try:
+        sent = email.send(fail_silently=False)
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.warning("public_summary_email_failed error=%s", type(exc).__name__)
+        form.add_error(None, "We couldn't send the email. You can try again or choose PDF download instead.")
+        return render(request, template, {**context, "summary_form": form}, status=503)
+    if sent != 1:
+        form.add_error(None, "We couldn't send the email. You can try again or choose PDF download instead.")
+        return render(request, template, {**context, "summary_form": form}, status=503)
+
+    messages.success(request, "Your summary PDF was emailed to the address you entered.")
+    return redirect(return_url)
+
+
+@require_POST
+def insurance_summary(request):
+    form = AISummaryDeliveryForm(request.POST)
+    context = _insurance_page_context(form)
+    if not form.is_valid():
+        return render(request, "public/insurance.html", context, status=400)
+    if not _summary_rate_limit_allows(request):
+        form.add_error(None, "You've reached the short-term summary limit. Please wait and try again.")
+        return render(request, "public/insurance.html", context, status=429)
+
+    try:
+        summary = ai_summaries.summarize_insurance_matrix(
+            _insurance_summary_plan_data(context["matrix"])
+        )
+    except gemini.GeminiError:
+        form.add_error(None, "The AI summary is temporarily unavailable. Please try again later.")
+        return render(request, "public/insurance.html", context, status=503)
+
+    pdf = ai_summaries.build_summary_pdf(
+        "Insurance We Accept Summary",
+        summary,
+        "AI-generated summary of the public insurance acceptance matrix. Acceptance may vary by specialty; "
+        "confirm network participation and benefits with your insurer and provider.",
+    )
+    result = _send_summary_email(
+        request,
+        form,
+        pdf=pdf,
+        return_url=reverse("public:insurance"),
+        template="public/insurance.html",
+        context=context,
+    )
+    if isinstance(result, HttpResponse) and result.get("Content-Type") == "application/pdf":
+        result["Content-Disposition"] = 'attachment; filename="insurance-we-accept-ai-summary.pdf"'
+    return result
+
+
+@require_POST
+def resource_summary(request, slug):
+    document = get_object_or_404(
+        PolicyDocument,
+        slug=slug,
+        is_public=True,
+    )
+    others = PolicyDocument.objects.filter(is_public=True).exclude(pk=document.pk)
+    form = AISummaryDeliveryForm(request.POST)
+    context = {
+        "document": document,
+        "others": others,
+        "summary_available": True,
+        "summary_form": form,
+        "summary_url": reverse("public:resource_summary", args=[slug]),
+    }
+    if not form.is_valid():
+        return render(request, "public/resource_detail.html", context, status=400)
+    if not _summary_rate_limit_allows(request):
+        form.add_error(None, "You've reached the short-term summary limit. Please wait and try again.")
+        return render(request, "public/resource_detail.html", context, status=429)
+
+    try:
+        summary = ai_summaries.summarize_policy_document(document)
+    except gemini.GeminiError:
+        form.add_error(None, "The AI summary is temporarily unavailable. Please try again later.")
+        return render(request, "public/resource_detail.html", context, status=503)
+
+    pdf = ai_summaries.build_summary_pdf(
+        document.title,
+        summary,
+        "AI-generated reading aid based only on this published policy. It does not replace the complete policy.",
+    )
+    result = _send_summary_email(
+        request,
+        form,
+        pdf=pdf,
+        return_url=reverse("public:resource_detail", args=[slug]),
+        template="public/resource_detail.html",
+        context=context,
+    )
+    if isinstance(result, HttpResponse) and result.get("Content-Type") == "application/pdf":
+        result["Content-Disposition"] = f'attachment; filename="{slug}-ai-summary.pdf"'
+    return result
 
 
 def request_appointment(request):
@@ -149,15 +328,93 @@ def request_appointment(request):
         appointment_request = form.save()
         log_event(request, AuditLog.Action.CREATE_APPOINTMENT_REQUEST, target=appointment_request, source="website")
         request.session["last_request_reference"] = appointment_request.reference
+        request.session["last_appointment_summary_fields"] = ai_summaries.appointment_summary_fields(
+            appointment_request
+        )
         return redirect("public:request_thanks")
     return render(request, "public/request_appointment.html", {"form": form})
+
+
+def _appointment_summary_fields_for_session(request, reference):
+    fields = request.session.get("last_appointment_summary_fields")
+    if isinstance(fields, dict):
+        return fields
+
+    appointment_request = (
+        AppointmentRequest.objects.filter(
+            reference=reference,
+            source=AppointmentRequest.Source.WEBSITE,
+        )
+        .select_related("preferred_specialty", "preferred_provider", "preferred_office")
+        .first()
+    )
+    if appointment_request is None:
+        return None
+
+    fields = ai_summaries.appointment_summary_fields(appointment_request)
+    request.session["last_appointment_summary_fields"] = fields
+    return fields
 
 
 def request_thanks(request):
     reference = request.session.get("last_request_reference")
     if not reference:
         return redirect("public:request_appointment")
-    return render(request, "public/request_thanks.html", {"reference": reference})
+    summary_available = _appointment_summary_fields_for_session(request, reference) is not None
+    return render(
+        request,
+        "public/request_thanks.html",
+        {
+            "reference": reference,
+            "appointment_summary_available": summary_available,
+            "summary_form": AISummaryDeliveryForm() if summary_available else None,
+            "summary_url": reverse("public:appointment_summary"),
+        },
+    )
+
+
+@require_POST
+def appointment_summary(request):
+    reference = request.session.get("last_request_reference")
+    fields = _appointment_summary_fields_for_session(request, reference) if reference else None
+    if not reference or not isinstance(fields, dict):
+        return redirect("public:request_appointment")
+
+    form = AISummaryDeliveryForm(request.POST)
+    context = {
+        "reference": reference,
+        "appointment_summary_available": True,
+        "summary_form": form,
+        "summary_url": reverse("public:appointment_summary"),
+    }
+    if not form.is_valid():
+        return render(request, "public/request_thanks.html", context, status=400)
+    if not _summary_rate_limit_allows(request):
+        form.add_error(None, "You've reached the short-term summary limit. Please wait and try again.")
+        return render(request, "public/request_thanks.html", context, status=429)
+
+    try:
+        summary = ai_summaries.summarize_appointment_request(fields)
+    except gemini.GeminiError:
+        form.add_error(None, "The AI summary is temporarily unavailable. Please try again later.")
+        return render(request, "public/request_thanks.html", context, status=503)
+
+    pdf = ai_summaries.build_summary_pdf(
+        "Appointment request summary",
+        summary,
+        "This is a summary of selected preferences only, not a confirmed appointment. The clinic will contact you.",
+    )
+    result = _send_summary_email(
+        request,
+        form,
+        pdf=pdf,
+        return_url=reverse("public:request_thanks"),
+        template="public/request_thanks.html",
+        context=context,
+    )
+    if isinstance(result, HttpResponse) and result.get("Content-Type") == "application/pdf":
+        result["Content-Disposition"] = 'attachment; filename="appointment-request-summary.pdf"'
+    return result
 
 
 def permission_denied(request, exception=None):

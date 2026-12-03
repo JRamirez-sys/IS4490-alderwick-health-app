@@ -65,3 +65,29 @@ class AppointmentRequestForm(StyledFormMixin, forms.ModelForm):
         if not cleaned.get("insurance_plan") and not cleaned.get("insurance_other"):
             self.add_error("insurance_plan", "Choose your plan, choose Self-pay, or enter your plan name below.")
         return cleaned
+
+
+class AISummaryDeliveryForm(forms.Form):
+    delivery = forms.ChoiceField(
+        choices=(("download", "Download a PDF"), ("email", "Email a PDF")),
+        initial="download",
+        widget=forms.RadioSelect,
+        label="How would you like your summary?",
+    )
+    email = forms.EmailField(
+        required=False,
+        label="Email address (required to email)",
+        widget=forms.EmailInput(
+            attrs={
+                "class": "input",
+                "autocomplete": "email",
+                "placeholder": "you@example.com",
+            }
+        ),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("delivery") == "email" and not cleaned.get("email"):
+            self.add_error("email", "Enter an email address to receive the summary.")
+        return cleaned

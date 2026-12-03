@@ -2,6 +2,19 @@
 {% block title %}Insurance We Accept | Alderwick Family Health{% endblock %}
 {% block content %}
 <div class="page-header"><div><h1>Insurance we accept</h1><p>Coverage varies by specialty. Check individual provider pages for details.</p></div></div>
+<details class="card policy-summary-widget insurance-summary-panel" {% if summary_form.errors %}open{% endif %}>
+  <summary class="policy-summary-trigger">
+    <span class="policy-summary-badge" aria-hidden="true">AI</span>
+    <span class="policy-summary-trigger-copy">
+      <strong>AI insurance summary</strong>
+      <span>Get a concise overview as a PDF or by email</span>
+    </span>
+  </summary>
+  <div class="policy-summary-content">
+    <p>This summary uses only the public plan and specialty information shown on this page. It does not determine your benefits or guarantee coverage.</p>
+    {% include "public/_summary_delivery_form.html" %}
+  </div>
+</details>
 <div class="card"><div class="table-wrap">
   <table class="table">
     <thead><tr><th>Plan</th><th>Type</th>{% for s in specialties %}<th>{{ s.name }}</th>{% endfor %}</tr></thead>

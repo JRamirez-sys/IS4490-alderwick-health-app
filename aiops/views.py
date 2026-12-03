@@ -1,11 +1,13 @@
 from django.contrib import messages
+import json
 from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Count, Max, Q, Sum
-from django.shortcuts import redirect, render
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -13,8 +15,12 @@ from audit.models import AuditLog
 from audit.utils import log_event
 from clinic import gemini
 
-from .forms import AIConfigurationDraftForm
-from .models import AIConfiguration, AIOperation
+from public.summary_cache import get_public_summary_cache_analytics
+
+from .forms import AIConfigurationDraftForm, MonthlyAIUsageReportForm
+from .models import AIConfiguration, AIOperation, AIMonthlyReport
+from .observability import get_langsmith_observability_data
+from .reporting import build_monthly_ai_usage_pdf, get_monthly_ai_usage_data
 
 ai_engineer_required = role_required(User.Role.AI_ENGINEER)
 AI_AGENT_ANALYTICS_DAYS = 30
@@ -23,6 +29,7 @@ AI_AGENT_CATALOG = (
         "slug": "staff-policy-assistant",
         "name": "Employee assistant",
         "description": "Answers policy and procedure questions from published documents, routes general medicine questions to grounded lookup, and drafts staff replies.",
+        "available_to": "Front office, Doctor",
         "operation_codes": (AIOperation.Operation.STAFF_POLICY_ASSISTANT,),
         "tools": (
             {
@@ -44,6 +51,7 @@ AI_AGENT_CATALOG = (
         "slug": "public-website-assistant",
         "name": "Public website assistant",
         "description": "Answers employee questions about public hours, locations, providers, insurance, booking, and practice resources.",
+        "available_to": "Front office, Doctor",
         "operation_codes": (AIOperation.Operation.PUBLIC_WEBSITE_ASSISTANT,),
         "tools": (
             {
@@ -58,9 +66,32 @@ AI_AGENT_CATALOG = (
         "data_access": "Receives only the employee's public information question and conversation context. It cannot retrieve patient or staff records.",
     },
     {
+        "slug": "public-visitor-chat-rag",
+        "name": "Public visitor chatbot RAG",
+        "description": "Uses live public directory records and published policy pages to answer visitor questions in natural language.",
+        "available_to": "Public visitors",
+        "operation_codes": (AIOperation.Operation.PUBLIC_VISITOR_CHAT_RAG,),
+        "tools": (
+            {
+                "name": "Public website retrieval",
+                "description": "Retrieves active provider listings and relevant published policy excerpts from the local database.",
+            },
+            {
+                "name": "Gemini response generation",
+                "description": "Uses only the retrieved public facts and a canonical topic/filter, not the visitor's original message.",
+            },
+            {
+                "name": "Usage guardrails",
+                "description": "Limits calls to five per session per 15 minutes and a configurable daily cap; prompts and outputs are bounded.",
+            },
+        ),
+        "data_access": "Gemini receives retrieved public website facts and a canonical topic with limited filters. The original visitor message and patient records are excluded.",
+    },
+    {
         "slug": "daily-operations-brief",
         "name": "Daily operations brief",
         "description": "Prioritizes staff work queues by aggregate task counts and age.",
+        "available_to": "Front office, Doctor",
         "operation_codes": (AIOperation.Operation.DAILY_OPERATIONS_BRIEF,),
         "tools": (
             {
@@ -78,6 +109,7 @@ AI_AGENT_CATALOG = (
         "slug": "medicine-lookup",
         "name": "Medicine lookup",
         "description": "Summarizes general medicine information with web-grounded public-source citations.",
+        "available_to": "Front office, Doctor (allergy matching is Doctor-only)",
         "operation_codes": (AIOperation.Operation.MEDICINE_LOOKUP,),
         "tools": (
             {
@@ -99,6 +131,10 @@ AI_AGENT_CATALOG = (
         "slug": "translation",
         "name": "Translation assistant",
         "description": "Translates messages, appointment requests, and patient-portal page text.",
+        "available_to": (
+            "Patient (messages and portal pages); Front office (messages and appointment requests); "
+            "Doctor (messages)"
+        ),
         "operation_codes": (
             AIOperation.Operation.MESSAGE_TRANSLATION,
             AIOperation.Operation.APPOINTMENT_REQUEST_TRANSLATION,
@@ -115,6 +151,124 @@ AI_AGENT_CATALOG = (
             },
         ),
         "data_access": "Receives the text selected for translation; portal page text may include patient-specific content. No web-search or chart-search tool.",
+    },
+    {
+        "slug": "public-provider-concierge",
+        "name": "Public provider concierge",
+        "description": "Guides a visitor through structured provider filters and summarizes matching public directory listings.",
+        "available_to": "Public visitors",
+        "operation_codes": (AIOperation.Operation.PUBLIC_PROVIDER_CONCIERGE,),
+        "tools": (
+            {
+                "name": "Public provider directory search",
+                "description": "Finds active public provider listings using selected specialty, location, insurance, language, and visit options.",
+            },
+            {
+                "name": "Gemini summary",
+                "description": "Summarizes verified directory matches; it does not assess symptoms, access charts, or book visits.",
+            },
+        ),
+        "data_access": "Structured search choices and public provider directory fields only; no free-text health details, patient records, or account data.",
+    },
+    {
+        "slug": "public-specialty-search",
+        "name": "Public specialty explainer",
+        "description": "Answers narrowly scoped questions defining an active specialty in the public directory using Gemini Google Search grounding.",
+        "available_to": "Public visitors",
+        "operation_codes": (AIOperation.Operation.PUBLIC_SPECIALTY_SEARCH,),
+        "tools": (
+            {
+                "name": "Public specialty directory match",
+                "description": "Limits searches to an exact definition question about an active listed specialty.",
+            },
+            {
+                "name": "Google Search grounding",
+                "description": "Finds general specialty information from public web sources.",
+            },
+            {
+                "name": "Trusted-source citation filter",
+                "description": "Displays HTTPS citations only from approved medical organizations or government health sources.",
+            },
+        ),
+        "data_access": "Sends only the matched public specialty name to Gemini; does not send the visitor's message or access patient records.",
+    },
+    {
+        "slug": "public-summaries",
+        "name": "Public document summaries",
+        "description": "Creates optional PDF summaries of public policies, insurance acceptance, and submitted appointment preferences.",
+        "available_to": "Public visitors",
+        "operation_codes": (
+            AIOperation.Operation.PUBLIC_POLICY_SUMMARY,
+            AIOperation.Operation.PUBLIC_INSURANCE_SUMMARY,
+            AIOperation.Operation.PUBLIC_APPOINTMENT_SUMMARY,
+        ),
+        "tools": (
+            {
+                "name": "Public policy retrieval",
+                "description": "Reads only the published policy currently being viewed.",
+            },
+            {
+                "name": "Public insurance acceptance matrix",
+                "description": "Reads active public plan, carrier, plan type, and accepted-specialty information shown on the insurance page.",
+            },
+            {
+                "name": "Appointment field allowlist",
+                "description": "Sends only selected specialty, provider, and clinic names; excludes identity, contact, insurance, and free text.",
+            },
+            {
+                "name": "Gemini summary and PDF generation",
+                "description": "Generates a concise summary document from the allowed source information.",
+            },
+            {
+                "name": "Visitor-directed email",
+                "description": "Emails a PDF only to the address the visitor explicitly enters.",
+            },
+        ),
+        "data_access": "Public policy text, the public insurance acceptance matrix, or selected appointment specialty/provider/clinic only. Summaries are not stored, and appointment reason, name, date of birth, contact information, and insurance are excluded.",
+    },
+    {
+        "slug": "ai-observability-review",
+        "name": "AI observability review",
+        "description": "Reviews application usage metadata alongside LangSmith root runs, traces, and spans.",
+        "available_to": "AI engineer",
+        "operation_codes": (AIOperation.Operation.AI_OBSERVABILITY_REVIEW,),
+        "tools": (
+            {
+                "name": "Monthly usage snapshot",
+                "description": "Reads aggregate operation counts, durations, model IDs, and published model-change dates.",
+            },
+            {
+                "name": "LangSmith trace analytics",
+                "description": "Reads root-run and span counts, statuses, durations, token usage, and reported cost without prompts or responses.",
+            },
+            {
+                "name": "Public summary-cache analytics",
+                "description": "Reads aggregate cache hits, misses, and stale-entry invalidations for public policy and insurance summaries.",
+            },
+            {
+                "name": "Gemini text generation",
+                "description": "Summarizes supported reliability and usage trends; it cannot change settings or reports.",
+            },
+        ),
+        "data_access": "Aggregate application, LangSmith, and public summary-cache metrics only; trace IDs are not sent to Gemini. Prompts, responses, and patient identifiers are excluded.",
+    },
+    {
+        "slug": "ai-audit-review",
+        "name": "AI audit review",
+        "description": "Generates an administrator-facing advisory from monthly audit totals.",
+        "available_to": "Administrator",
+        "operation_codes": (AIOperation.Operation.AI_AUDIT_REVIEW,),
+        "tools": (
+            {
+                "name": "Audit count aggregation",
+                "description": "Groups event counts by action and role without selecting audit event details.",
+            },
+            {
+                "name": "Gemini text generation",
+                "description": "Highlights count patterns to verify against source audit events; it does not create findings.",
+            },
+        ),
+        "data_access": "Monthly aggregate counts only; usernames, patient identifiers, IP addresses, paths, request IDs, and raw details are excluded.",
     },
 )
 
@@ -249,19 +403,160 @@ def index(request):
         pk=1,
         defaults={"selected_model": gemini.model_name()},
     )
+    now = timezone.now()
+    analytics_period_start = now - timedelta(days=AI_AGENT_ANALYTICS_DAYS)
     analytics = _ai_agent_analytics()
+    langsmith_observability = get_langsmith_observability_data(
+        analytics_period_start,
+        now,
+        use_cache=True,
+    )
+    summary_cache_analytics = get_public_summary_cache_analytics(
+        analytics_period_start,
+        now,
+    )
     operations = AIOperation.objects.all()[:100]
     context = {
         "operations": operations,
         "total_operations": AIOperation.objects.count(),
         "failed_operations": AIOperation.objects.filter(status=AIOperation.Status.FAILED).count(),
         "agent_analytics": analytics,
+        "langsmith_observability": langsmith_observability,
+        "summary_cache_analytics": summary_cache_analytics,
+        "report_form": MonthlyAIUsageReportForm(
+            initial={
+                "month": (
+                    timezone.localdate().replace(day=1) - timedelta(days=1)
+                ).replace(day=1)
+            }
+        ),
         "configuration": configuration,
         "active_model": configuration.selected_model or gemini.model_name(),
         "settings_form": _configuration_form(configuration),
         "approved_models": gemini.approved_model_names(),
     }
     return render(request, "aiops/index.html", context)
+
+
+@ai_engineer_required
+@require_POST
+def monthly_usage_report(request):
+    form = MonthlyAIUsageReportForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Select a completed month to generate an AI usage report.")
+        return redirect("aiops:index")
+
+    month = form.cleaned_data["month"]
+    report = AIMonthlyReport.objects.filter(report_month=month).first()
+    if report is None:
+        report_data = get_monthly_ai_usage_data(month)
+        pdf_content = build_monthly_ai_usage_pdf(month, AI_AGENT_CATALOG, report_data)
+        report, created = AIMonthlyReport.objects.get_or_create(
+            report_month=month,
+            defaults={
+                "pdf_content": pdf_content,
+                "report_data": report_data,
+                "generated_by": request.user,
+            },
+        )
+        if created:
+            messages.success(request, "The monthly report was generated and saved.")
+        else:
+            messages.info(request, "A saved report already exists for that month.")
+    else:
+        messages.info(request, "A saved report already exists for that month.")
+
+    return _monthly_report_response(report)
+
+
+@ai_engineer_required
+@require_GET
+def saved_reports(request):
+    reports = AIMonthlyReport.objects.select_related("generated_by", "ai_reviewed_by").all()
+    return render(request, "aiops/reports.html", {"reports": reports})
+
+
+@ai_engineer_required
+@require_POST
+def generate_observability_review(request, report_id):
+    report = get_object_or_404(AIMonthlyReport, pk=report_id)
+    if not report.report_data:
+        report.report_data = get_monthly_ai_usage_data(report.report_month)
+        report.save(update_fields=["report_data"])
+
+    review_data = {
+        "report_month": report.report_month.isoformat(),
+        "summary": report.report_data["summary"],
+        "operation_rows": report.report_data["operation_rows"],
+        "model_rows": report.report_data["model_rows"],
+        "model_change_rows": report.report_data["model_change_rows"],
+        "gemini_sdk_version": report.report_data["gemini_sdk_version"],
+        "langsmith_observability": {
+            key: report.report_data.get("langsmith_observability", {}).get(key)
+            for key in (
+                "status",
+                "root_run_count",
+                "trace_count",
+                "span_count",
+                "failed_root_runs",
+                "failed_spans",
+                "average_root_duration_ms",
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens",
+                "total_cost",
+                "truncated",
+            )
+        },
+        "public_summary_cache": {
+            key: report.report_data.get("public_summary_cache", {}).get(key)
+            for key in ("requests", "hits", "misses", "hit_rate", "invalidations", "by_type")
+        },
+    }
+    try:
+        review = gemini.generate_text(
+            json.dumps(review_data, ensure_ascii=True, sort_keys=True),
+            system_instruction=(
+                "Review this monthly AI observability snapshot for an engineering manager. "
+                "It contains aggregate operation counts, durations, model identifiers, and model-change dates only. "
+                "It may also contain aggregate LangSmith root-run, trace, span, duration, token, and reported cost metrics, "
+                "plus public policy and insurance summary-cache hits, misses, and invalidations. "
+                "Describe supported trends, reliability concerns, and follow-up checks. Do not infer patient or user "
+                "identities or clinical outcomes; treat missing token or cost data as unavailable. Clearly state that this "
+                "is an advisory review and not a substitute for source traces or logs."
+            ),
+            model=gemini.configured_model_name(),
+            operation=AIOperation.Operation.AI_OBSERVABILITY_REVIEW,
+            actor_role=request.user.role,
+        )
+    except gemini.GeminiError as exc:
+        messages.error(request, f"The observability review could not be generated: {exc}")
+        return redirect("aiops:saved_reports")
+
+    if not review.strip():
+        messages.error(request, "The observability review returned no content; no review was saved.")
+        return redirect("aiops:saved_reports")
+
+    report.ai_review = review.strip()
+    report.ai_reviewed_at = timezone.now()
+    report.ai_reviewed_by = request.user
+    report.save(update_fields=["ai_review", "ai_reviewed_at", "ai_reviewed_by"])
+    messages.success(request, "The advisory observability review was generated and saved.")
+    return redirect("aiops:saved_reports")
+
+
+@ai_engineer_required
+@require_GET
+def download_saved_report(request, report_id):
+    report = get_object_or_404(AIMonthlyReport, pk=report_id)
+    return _monthly_report_response(report)
+
+
+def _monthly_report_response(report):
+    response = HttpResponse(bytes(report.pdf_content), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="ai-usage-{report.report_month:%Y-%m}.pdf"'
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @ai_engineer_required

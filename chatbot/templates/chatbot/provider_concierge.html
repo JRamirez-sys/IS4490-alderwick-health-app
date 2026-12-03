@@ -1,0 +1,103 @@
+{% extends "layouts/public.html" %}
+{% block title %}AI Provider Concierge | Alderwick Family Health{% endblock %}
+{% block main %}
+<section class="section">
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <h1>AI provider concierge</h1>
+        <p>Choose public directory filters and get help reviewing matching providers.</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-body">
+        <p>
+          This guided tool uses Gemini to summarize public provider listings. It does not evaluate symptoms,
+          access patient records, or book appointments. Please do not enter health details; this search uses
+          selection fields only. Verify provider and insurance details with the clinic.
+        </p>
+        <form method="post">
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+          <div class="alert alert-error" role="alert">{{ form.non_field_errors }}</div>
+          {% endif %}
+          <div class="grid grid-2">
+            {% for field in form %}
+            <div>
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% for error in field.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+            {% endfor %}
+          </div>
+          <div style="margin-top:16px">
+            <button class="btn" type="submit">Find matching providers</button>
+            <a class="btn btn-secondary" href="{% url 'public:provider_list' %}">Browse full directory</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if error %}
+    <p class="alert alert-error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {% if results %}
+      {% if results.total_matches %}
+      <section aria-labelledby="concierge-results-title">
+        <div class="page-header">
+          <div>
+            <h2 id="concierge-results-title">Matching providers</h2>
+            <p>
+              {{ results.total_matches }} result{{ results.total_matches|pluralize }} found
+              {% if results.total_matches > results.providers|length %}
+              ; showing the first {{ results.providers|length }}
+              {% endif %}.
+            </p>
+            <p class="muted">Filters: {% for label, value in selected_filters.items %}{{ label }}: {{ value }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+          </div>
+        </div>
+        {% if summary %}
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-body">
+            <h3>AI summary</h3>
+            <p>{{ summary }}</p>
+            <small class="muted">Gemini-generated guidance; verify details on provider profiles.</small>
+          </div>
+        </div>
+        {% endif %}
+        <div class="grid grid-2">
+          {% for provider in results.providers %}
+          <article class="card">
+            <div class="card-body">
+              <h3>{{ provider.name }}</h3>
+              <p><strong>Specialty:</strong> {{ provider.specialty }}</p>
+              <p><strong>Locations:</strong> {{ provider.offices|join:", " }}</p>
+              <p><strong>Languages:</strong> {{ provider.languages|join:", " }}</p>
+              {% if provider.insurance_plans %}<p><strong>Insurance plans listed:</strong> {{ provider.insurance_plans|join:", " }}</p>{% endif %}
+              <p>
+                {% if provider.accepting_new_patients %}Listed as accepting new patients{% else %}Not currently listed as accepting new patients{% endif %}
+                &middot;
+                {% if provider.offers_telehealth %}Offers video visits{% else %}No video visits listed{% endif %}
+              </p>
+              <a class="btn btn-secondary" href="{{ provider.profile_url }}">View provider profile</a>
+              <a class="btn" href="{% url 'public:request_appointment' %}?provider={{ provider.slug }}">Continue to request form</a>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+      {% else %}
+      <div class="card">
+        <div class="card-body">
+          <h2>No matches found</h2>
+          <p>Try changing or removing a filter, or contact the front office for help.</p>
+          <a class="btn btn-secondary" href="{% url 'public:provider_list' %}">Browse the full provider directory</a>
+        </div>
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

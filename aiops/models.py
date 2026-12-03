@@ -16,6 +16,14 @@ class AIOperation(models.Model):
         DAILY_OPERATIONS_BRIEF = "daily_operations_brief", "Daily operations brief"
         MEDICINE_LOOKUP = "medicine_lookup", "Medicine lookup"
         PUBLIC_WEBSITE_ASSISTANT = "public_website_assistant", "Public website assistant"
+        PUBLIC_VISITOR_CHAT_RAG = "public_visitor_chat_rag", "Public visitor chatbot RAG"
+        PUBLIC_PROVIDER_CONCIERGE = "public_provider_concierge", "Public provider concierge"
+        PUBLIC_SPECIALTY_SEARCH = "public_specialty_search", "Public specialty web search"
+        PUBLIC_POLICY_SUMMARY = "public_policy_summary", "Public policy summary"
+        PUBLIC_INSURANCE_SUMMARY = "public_insurance_summary", "Public insurance summary"
+        PUBLIC_APPOINTMENT_SUMMARY = "public_appointment_summary", "Public appointment summary"
+        AI_OBSERVABILITY_REVIEW = "ai_observability_review", "AI observability review"
+        AI_AUDIT_REVIEW = "ai_audit_review", "AI audit review"
 
     class Status(models.TextChoices):
         SUCCEEDED = "succeeded", "Succeeded"
@@ -78,3 +86,34 @@ class AIConfiguration(models.Model):
 
     def __str__(self):
         return "Alderwick AI configuration"
+
+
+class AIMonthlyReport(models.Model):
+    report_month = models.DateField(unique=True)
+    pdf_content = models.BinaryField()
+    report_data = models.JSONField(default=dict, blank=True)
+    generated_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="generated_ai_reports",
+    )
+    generated_automatically = models.BooleanField(default=False)
+    ai_review = models.TextField(blank=True)
+    ai_reviewed_at = models.DateTimeField(null=True, blank=True)
+    ai_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_ai_reports",
+    )
+
+    class Meta:
+        ordering = ["-report_month"]
+        verbose_name = "monthly AI usage report"
+
+    def __str__(self):
+        return f"AI usage report for {self.report_month:%B %Y}"

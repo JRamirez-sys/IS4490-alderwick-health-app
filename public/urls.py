@@ -11,8 +11,11 @@ urlpatterns = [
     path("locations/", views.location_list, name="location_list"),
     path("locations/<slug:slug>/", views.location_detail, name="location_detail"),
     path("insurance/", views.insurance_list, name="insurance"),
+    path("insurance/summary/", views.insurance_summary, name="insurance_summary"),
     path("patient-resources/", views.resource_list, name="resource_list"),
+    path("patient-resources/<slug:slug>/summary/", views.resource_summary, name="resource_summary"),
     path("patient-resources/<slug:slug>/", views.resource_detail, name="resource_detail"),
     path("request-appointment/", views.request_appointment, name="request_appointment"),
+    path("request-appointment/summary/", views.appointment_summary, name="appointment_summary"),
     path("request-appointment/received/", views.request_thanks, name="request_thanks"),
 ]

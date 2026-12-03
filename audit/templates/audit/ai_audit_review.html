@@ -1,0 +1,63 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div id="content-main">
+  <h1>AI-assisted audit review</h1>
+  <p>
+    Generate an advisory from monthly audit totals grouped by action and role. Only aggregate counts are sent for
+    analysis; usernames, patient identifiers, IP addresses, paths, request IDs, and raw audit details are excluded.
+    Verify any observations against the original audit records.
+  </p>
+
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="button">Generate aggregate review</button>
+  </form>
+
+  {% if audit_data %}
+  <h2>Audit totals for {{ audit_data.month }}</h2>
+  <p>
+    Events: {{ audit_data.total_events }} |
+    Access denied: {{ audit_data.access_denied_events }} |
+    AI settings changes: {{ audit_data.ai_settings_events }}
+  </p>
+
+  <div class="module">
+    <h3>Events by action</h3>
+    <table>
+      <thead><tr><th>Action</th><th>Count</th></tr></thead>
+      <tbody>
+        {% for item in audit_data.action_counts %}
+        <tr><td>{{ item.label }}</td><td>{{ item.count }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2">No audit events recorded for this month.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="module">
+    <h3>Events by role</h3>
+    <table>
+      <thead><tr><th>Role</th><th>Count</th></tr></thead>
+      <tbody>
+        {% for item in audit_data.role_counts %}
+        <tr><td>{{ item.label }}</td><td>{{ item.count }}</td></tr>
+        {% empty %}
+        <tr><td colspan="2">No role activity recorded for this month.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if ai_review %}
+  <div class="module">
+    <h2>AI-generated advisory</h2>
+    <p>{{ ai_review|linebreaksbr }}</p>
+    <p><strong>This is not an audit finding. Review the underlying audit records before taking action.</strong></p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

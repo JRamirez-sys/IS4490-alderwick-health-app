@@ -13,7 +13,7 @@
       </div>
       <button type="button" class="chatbot-close" aria-label="Close chat">&times;</button>
     </header>
-    <p class="chatbot-notice">Medical emergency? Call 911. Please don't share detailed health information in this chat.</p>
+    <p class="chatbot-notice">Gemini receives public website information and a limited topic/filter, not your full message. AI may be inaccurate. Please don't share health details; call 911 for emergencies.</p>
     <div class="chatbot-log" role="log" aria-live="polite" aria-label="Chat messages"></div>
     <div class="chatbot-suggestions" aria-label="Suggested questions"></div>
     <form class="chatbot-contact" hidden novalidate>
@@ -33,9 +33,9 @@
     </form>
     <form class="chatbot-input">
       <label class="sr-only" for="chatbot-text">Type your question</label>
-      <input class="input" id="chatbot-text" maxlength="500" autocomplete="off" placeholder="Ask about hours, insurance, booking...">
+      <input class="input" id="chatbot-text" maxlength="500" autocomplete="off" placeholder="Ask about specialties, hours, insurance...">
       <button class="btn" type="submit">Send</button>
     </form>
   </section>
 </div>
-<script src="{% static 'chatbot/chatbot.js' %}?v=20261121-2" defer></script>
+<script src="{% static 'chatbot/chatbot.js' %}?v=20261202-1" defer></script>

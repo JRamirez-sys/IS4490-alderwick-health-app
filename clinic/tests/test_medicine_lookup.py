@@ -29,6 +29,12 @@ class MedicineLookupTests(TestCase):
             content_type="application/json",
         )
 
+    def run_lookup_tool(self, _prompt, **kwargs):
+        return {
+            "tool_called": True,
+            "tool_result": kwargs["tool_handler"](medicine="metformin"),
+        }
+
     def grounded_response(self, sources, answer="Metformin is a prescription medicine."):
         chunks = [
             SimpleNamespace(web=SimpleNamespace(uri=url, title=title))
@@ -73,7 +79,10 @@ class MedicineLookupTests(TestCase):
         with mock.patch(
             "clinic.medicine_lookup.gemini.generate_with_google_search",
             return_value=generated,
-        ) as generate:
+        ) as generate, mock.patch(
+            "clinic.medicine_lookup.gemini.run_function_agent",
+            side_effect=self.run_lookup_tool,
+        ):
             response = self.post_lookup()
 
         self.assertEqual(response.status_code, 200)
@@ -101,6 +110,9 @@ class MedicineLookupTests(TestCase):
         with mock.patch(
             "clinic.medicine_lookup.gemini.generate_with_google_search",
             return_value=generated,
+        ), mock.patch(
+            "clinic.medicine_lookup.gemini.run_function_agent",
+            side_effect=self.run_lookup_tool,
         ):
             response = self.post_lookup()
 
@@ -121,7 +133,11 @@ class MedicineLookupTests(TestCase):
         opener.open.side_effect = HTTPError(redirect_url, 302, "Found", headers, BytesIO())
         with (
             mock.patch("clinic.medicine_lookup.gemini.generate_with_google_search", return_value=generated),
-            mock.patch("clinic.medicine_lookup.build_opener", return_value=opener),
+            mock.patch(
+                "clinic.medicine_lookup.gemini.run_function_agent",
+                side_effect=self.run_lookup_tool,
+            ),
+            mock.patch("clinic.web_grounding.build_opener", return_value=opener),
         ):
             response = self.post_lookup()
 
@@ -139,7 +155,7 @@ class MedicineLookupTests(TestCase):
         opener = mock.Mock()
         opener.open.side_effect = HTTPError(redirect_url, 302, "Found", headers, BytesIO())
 
-        with mock.patch("clinic.medicine_lookup.build_opener", return_value=opener):
+        with mock.patch("clinic.web_grounding.build_opener", return_value=opener):
             sources = _grounded_sources(generated)
 
         self.assertEqual(sources, [])

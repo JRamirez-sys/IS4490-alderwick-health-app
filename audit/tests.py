@@ -1,17 +1,21 @@
+import datetime
 import logging
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.admin.sites import AdminSite
 from django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from audit.admin import AuditLogAdmin
 from audit.middleware import RequestLoggingMiddleware
 from audit.models import AuditLog
 from audit.utils import client_ip, log_event
+from clinic import gemini
 from clinic.testing import PASSWORD, make_patient, make_provider, make_user
 
 
@@ -147,6 +151,86 @@ class AuditAdminTests(TestCase):
         self.assertFalse(admin.has_add_permission(request))
         self.assertFalse(admin.has_change_permission(request))
         self.assertFalse(admin.has_delete_permission(request))
+
+
+class AIAuditReviewTests(TestCase):
+    def setUp(self):
+        self.admin_user = make_user(User.Role.ADMIN)
+        current_month = timezone.localdate().replace(day=1)
+        self.month = (current_month - datetime.timedelta(days=1)).replace(day=1)
+
+    def test_admin_review_sends_only_aggregate_action_and_role_counts(self):
+        patient = make_patient()
+        event = AuditLog.objects.create(
+            username="SENSITIVE_USERNAME",
+            role=User.Role.DOCTOR,
+            action=AuditLog.Action.VIEW_CHART,
+            patient=patient,
+            ip_address="203.0.113.17",
+            request_id="SENSITIVE_REQUEST",
+            path="/patients/private-chart/",
+            details={"note": "SENSITIVE_DETAIL"},
+        )
+        event_time = timezone.make_aware(datetime.datetime(self.month.year, self.month.month, 10, 12))
+        AuditLog.objects.filter(pk=event.pk).update(timestamp=event_time)
+        outside_month = AuditLog.objects.create(
+            role=User.Role.ADMIN,
+            action=AuditLog.Action.ACCESS_DENIED,
+        )
+        AuditLog.objects.filter(pk=outside_month.pk).update(
+            timestamp=timezone.make_aware(datetime.datetime(self.month.year, self.month.month, 1, 0))
+            - datetime.timedelta(seconds=1)
+        )
+
+        self.client.force_login(self.admin_user)
+        with mock.patch("audit.views.gemini.generate_text", return_value="Verify the access pattern.") as generate:
+            response = self.client.post(
+                reverse("audit:ai_audit_review"),
+                {"month": self.month.strftime("%Y-%m")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Events: 1")
+        self.assertContains(response, "Viewed patient chart")
+        self.assertContains(response, "Verify the access pattern.")
+        self.assertContains(response, "AI audit review")
+        prompt = generate.call_args.args[0]
+        for sensitive_value in (
+            "SENSITIVE_USERNAME",
+            "SENSITIVE_REQUEST",
+            "SENSITIVE_DETAIL",
+            "203.0.113.17",
+            "/patients/private-chart/",
+            patient.mrn,
+        ):
+            self.assertNotIn(sensitive_value, prompt)
+        self.assertEqual(
+            generate.call_args.kwargs["operation"],
+            "ai_audit_review",
+        )
+        self.assertEqual(generate.call_args.kwargs["actor_role"], User.Role.ADMIN)
+
+    def test_ai_audit_review_is_restricted_to_administrators(self):
+        self.client.force_login(make_user(User.Role.AI_ENGINEER))
+        with mock.patch("audit.views.gemini.generate_text") as generate:
+            response = self.client.post(
+                reverse("audit:ai_audit_review"),
+                {"month": self.month.strftime("%Y-%m")},
+            )
+        self.assertEqual(response.status_code, 403)
+        generate.assert_not_called()
+
+    def test_admin_review_surfaces_gemini_errors(self):
+        self.client.force_login(self.admin_user)
+        with mock.patch(
+            "audit.views.gemini.generate_text",
+            side_effect=gemini.GeminiError("Gemini unavailable."),
+        ):
+            response = self.client.post(
+                reverse("audit:ai_audit_review"),
+                {"month": self.month.strftime("%Y-%m")},
+            )
+        self.assertContains(response, "The AI audit summary could not be generated: Gemini unavailable.")
 
 
 class LoggingConfigurationTests(TestCase):

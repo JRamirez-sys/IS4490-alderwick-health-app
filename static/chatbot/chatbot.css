@@ -32,6 +32,8 @@
 .chatbot-links { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .chatbot-links a { font-weight: 600; }
 .chatbot-links a::after { content: " \2192"; }
+.chatbot-source-heading { margin-top: 8px !important; color: var(--muted); font-size: .78rem; font-weight: 600; }
+.chatbot-sources a { font-size: .82rem; }
 
 .chatbot-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); }
 .chatbot-suggestions:empty, .chatbot-suggestions[hidden] { display: none; }

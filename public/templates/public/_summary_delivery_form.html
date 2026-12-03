@@ -1,0 +1,27 @@
+<form class="public-summary-form" method="post" action="{{ summary_url }}">
+  {% csrf_token %}
+  {% if summary_form.non_field_errors %}
+  <div class="alert alert-error" role="alert">
+    {% for error in summary_form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+  </div>
+  {% endif %}
+  <fieldset>
+    <legend>{{ summary_form.delivery.label }}</legend>
+    <div class="public-summary-options">
+    {% for choice in summary_form.delivery %}
+    <label class="public-summary-choice">
+      {{ choice.tag }}
+      <span>{{ choice.choice_label }}</span>
+    </label>
+    {% endfor %}
+    </div>
+    {% for error in summary_form.delivery.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
+  </fieldset>
+  <div class="public-summary-email">
+    {{ summary_form.email.label_tag }}
+    {{ summary_form.email }}
+    <p class="public-summary-email-help">Only needed if you choose email delivery.</p>
+    {% for error in summary_form.email.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
+  </div>
+  <button class="btn public-summary-submit" type="submit">Generate AI summary PDF</button>
+</form>

@@ -37,8 +37,17 @@ Every account of the same type shares one password.
 ### Visitors (not signed in)
 
 - Search for providers by specialty, location, insurance, language, gender, new-patient status, and video visits
+- Use the **AI provider concierge** to choose public directory filters, receive a Gemini-generated summary of matching provider listings, and continue to a provider profile or appointment-request form. The concierge uses selection fields rather than free-text questions and does not provide medical advice, check patient records, or book visits.
+- Use the homepage chatbot for answers about hours, insurance, providers, booking, and other public topics. For ordinary website questions, it retrieves current public directory data and relevant published policy pages locally, then asks Gemini to phrase an answer from those facts. The visitor's original message is not sent to Gemini; only a canonical topic, limited filters such as a requested language, and retrieved public information are sent. Emergency and medical-advice questions remain on deterministic safety responses. Exact, general questions defining an active specialty (for example, "What is dermatology?") continue to use Gemini Google Search grounding with vetted source links. The chatbot does not access patient records, and visitors should not share personal or health details.
+- Gemini chatbot usage is bounded to five RAG requests per browser session every 15 minutes and a daily cap of 100 requests by default (`PUBLIC_CHAT_GEMINI_DAILY_LIMIT` can change this). Each RAG prompt is limited to 10,000 characters and each answer to 200 output tokens; when a limit is reached or Gemini is unavailable, the chatbot falls back to its existing deterministic website answer. A shared Django cache is needed for the daily cap to apply across multiple application workers.
 - View provider profiles with availability, location pages with hours, accepted insurance, and patient resources (practice policies)
+- On **Insurance we accept**, open the AI summary card to download or email a concise PDF overview of the public plan and specialty matrix. Identical current content reuses a stored summary rather than calling Gemini again. It does not determine benefits or guarantee coverage; visitors should confirm details with their insurer and provider.
+- On any published public policy page, open the compact AI summary card beside the policy text to download or email a concise PDF. Identical current policy content reuses the saved summary as a reading aid, not a replacement for the full policy.
+- Public policy and insurance summary cache entries are shared across visitors and stored in the application database; apply Django migrations when deploying. The cache key includes source content, summary instructions, and Gemini model; when any of these change, the next request discards the obsolete entry and generates a new summary. Appointment-request summaries are visitor-specific and are never cached.
+- After submitting a public appointment request, generate and download or email a short summary of the selected specialty, provider, and clinic. The AI does not receive the visitor's name, date of birth, contact details, insurance, preferred-time text, or visit reason, and the summary does not confirm an appointment.
 - Submit an appointment request
+
+Email delivery uses Django SMTP settings. Configure `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` in the deployment environment. If mail delivery is unavailable, the page reports the error and visitors can choose PDF download instead.
 
 ### Patients
 
@@ -103,7 +112,13 @@ Doctors cannot open charts of patients outside their care relationships. Every a
 ### AI engineers
 
 - Review the AI agent inventory and its tool access in the AI operations dashboard, including what each tool does and the data boundaries for each agent.
-- Review last-30-day call totals, success rates, failures, average durations, and last-used time by agent, plus aggregate clinician allergy-check usage. Patient identities, medicine names, allergy details, prompts, and replies are not included in these dashboard analytics.
+- Review last-30-day call totals, success rates, failures, average durations, and last-used time by agent, including **Public visitor chatbot RAG**, **Public document summaries** for visitor policy, insurance, and appointment summaries, plus aggregate clinician allergy-check usage. Patient identities, medicine names, allergy details, prompts, and replies are not included in these dashboard analytics.
+- Monitor public policy and insurance summary-cache requests, hits, misses, hit rate, and stale entries discarded by summary type. Cache hits are shown separately from Gemini calls and contain no visitor identifiers or summary text.
+- Set `LANGSMITH_API_KEY` to enable LangSmith analytics; `LANGSMITH_PROJECT` selects the project and defaults to `alderwick-health`. The dashboard shows the last 30 days of root runs, traces, child spans, failures, durations, available token/cost totals, and recent trace links. Prompts and responses are excluded.
+- Select a month in the dashboard to download a PDF report with aggregate AI call totals, failures, success rates, durations, model IDs, first recorded model use, published model changes, the Gemini SDK version, current AI feature access by role, and a description of each tool and its data boundary. Visitor chatbot RAG and public policy, insurance, and appointment summary calls appear as separate operation rows. The PDF also includes public summary-cache hits, misses, hit rates, and stale entries discarded, separately from actual Gemini calls. LangSmith root-run, trace, span, duration, and available token/cost summaries plus recent trace IDs are included too. LangSmith metrics are queried by project and time range, not correlated to individual application-operation rows. Queries are capped at 5,000 root runs and spans; a cap warning means totals are lower bounds. Missing configuration or API errors are labeled in the report. First-use dates and model-change history depend on retained operation and audit records. Prompts, responses, and patient identifiers are excluded.
+- Generated reports are saved as monthly snapshots and can be reopened from the AI operations **Saved reports** tab. Only AI engineers can generate, list, or download them.
+- From **Saved reports**, an AI engineer can generate and save an advisory observability review for a report. Gemini receives only aggregate operation and LangSmith metrics; trace IDs, prompts, responses, and patient identifiers are excluded. Reviews are not audit findings. Tokens and costs are included only when LangSmith reports them.
+- For scheduled generation, run `python manage.py generate_monthly_ai_report` from the application environment on the first day of each month after the previous month closes. The command creates the previous month's report once; configure the hosting environment's scheduler (such as Windows Task Scheduler or cron) to invoke it.
 - Configure AI translation by saving a draft and explicitly publishing it. Disabling and publishing hides **Translate with AI** buttons throughout patient and staff workspaces and blocks translation requests until re-enabled. Engineers can also select an environment-approved Gemini model, choose available languages, and set supplemental style or terminology guidance.
 - Core translation safeguards are fixed in code and cannot be changed through the dashboard. Supplemental guidance should contain no patient data.
 - The dashboard deliberately excludes prompts, translations, patient names, and record identifiers.
@@ -282,6 +297,10 @@ These patients are minors. Their records are visible to their care team and fron
 | Username | Password | Purpose |
 |---|---|---|
 | `admin` | `Admin2026!` | Django admin at `/admin/`, for inspecting or correcting data, including the read-only audit log |
+
+- Use **AI audit review** in the Django admin navigation to generate a selected month's aggregate audit summary.
+- Only counts grouped by action and role are sent to Gemini. Usernames, patient identifiers, IP addresses, paths, request IDs, and raw audit details are excluded.
+- The generated text is advisory only. Review the underlying read-only audit events before treating any observation as a finding.
 
 ## About the data
 

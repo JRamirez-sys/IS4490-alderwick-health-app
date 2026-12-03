@@ -20,6 +20,15 @@
       </select>
       <button class="btn" type="submit">Find a provider</button>
     </form>
+    <div class="hero-concierge">
+      <p>
+        <strong>Need help choosing a provider?</strong>
+        Choose filters such as specialty, location, insurance, language, or video visits.
+        Gemini summarizes matching public provider listings—not patient records—to help you compare options.
+        It does not provide medical advice or book appointments; you can review profiles and decide whether to request an appointment.
+      </p>
+      <a class="btn" href="{% url 'chatbot:provider_concierge' %}">Try the AI provider concierge</a>
+    </div>
   </div>
 </section>
 
