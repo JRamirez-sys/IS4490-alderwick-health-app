@@ -224,7 +224,7 @@ AI_AGENT_CATALOG = (
                 "description": "Emails a PDF only to the address the visitor explicitly enters.",
             },
         ),
-        "data_access": "Public policy text, the public insurance acceptance matrix, or selected appointment specialty/provider/clinic only. Summaries are not stored, and appointment reason, name, date of birth, contact information, and insurance are excluded.",
+        "data_access": "Public policy and insurance summary text is stored in a shared content-keyed cache; appointment summaries use only selected specialty/provider/clinic fields and are not cached. Appointment reason, name, date of birth, contact information, and insurance are excluded.",
     },
     {
         "slug": "ai-observability-review",

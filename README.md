@@ -14,6 +14,8 @@ The application serves four types of users:
 
 Sign-in details for every account are in **[USER-GUIDE.md](USER-GUIDE.md)**.
 
+For the class-project rationale, AI concepts, safety boundaries, and reproducible demos, see **[AI-FEATURE-DOCUMENTATION.md](AI-FEATURE-DOCUMENTATION.md)**.
+
 > **All data is synthetic.** Never enter real names, health information, insurance details, or credentials.
 
 The patient portal includes an AI page-translation control that translates the visible portal page into the patient's preferred language. Use synthetic data only when testing; translation requests send the displayed text to Gemini.
