@@ -16,6 +16,7 @@
   <form id="{{ prefix }}-form" class="assistant-form" data-assistant-form data-endpoint="{% url 'clinic:staff_assistant_chat' %}">
     {% csrf_token %}
     <div class="assistant-composer">
+      {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<div class="field"><label for="{{ prefix }}-mode">Assistant mode</label><select class="input" id="{{ prefix }}-mode" data-assistant-mode><option value="auto">General reference</option><option value="records">Patient records (private)</option></select></div>{% endif %}
       <div class="field assistant-message-field">
         <label for="{{ prefix }}-input">Question or draft context</label>
         <textarea class="input" id="{{ prefix }}-input" name="message" rows="3" maxlength="4000" required data-assistant-input
@@ -31,7 +32,7 @@
         </button>
       </div>
     </div>
-    <p class="muted">Never include patient names, identifiers, or patient-specific clinical details. Medicine answers are not medical advice.</p>
+    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, say “Open [patient name or MRN]”, then describe your change in ordinary language. Review and confirm each proposed edit. Switch modes to clear the chat transcript.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
   </form>
 </section>
 {% endwith %}

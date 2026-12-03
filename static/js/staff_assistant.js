@@ -1,7 +1,8 @@
 (() => {
   function initWidget(widget) {
     const form = widget.querySelector("[data-assistant-form]");
-    if (!form) return;
+    if (!form || form.dataset.assistantInitialized) return;
+    form.dataset.assistantInitialized = "true";
 
     const input = widget.querySelector("[data-assistant-input]");
     const submit = widget.querySelector("[data-assistant-submit]");
@@ -9,6 +10,36 @@
     const transcript = widget.querySelector("[data-assistant-messages]");
     const csrfToken = form.querySelector("[name=csrfmiddlewaretoken]").value;
     const conversation = [];
+    const mode = widget.querySelector("[data-assistant-mode]");
+    let previousMode = mode?.value || "auto";
+    mode?.addEventListener("change", async () => {
+      const nextMode = mode.value;
+      conversation.length = 0;
+      transcript.replaceChildren();
+      // Explicitly clear private server context before sending any general-mode text.
+      if (previousMode === "records" && nextMode !== "records") {
+        mode.disabled = true;
+        submit.disabled = true;
+        try {
+          const response = await fetch(form.dataset.endpoint, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken},
+            body: JSON.stringify({mode: "records", messages: [{role: "user", content: "clear patient"}]}),
+          });
+          if (!response.ok) throw new Error("Could not clear record context.");
+        } catch (error) {
+          mode.value = "records";
+          addMessage("assistant", "Could not safely leave patient-record mode. Try switching again.");
+          return;
+        } finally {
+          mode.disabled = false;
+          submit.disabled = false;
+        }
+      }
+      previousMode = mode.value;
+      addMessage("assistant", mode.value === "records" ? "Which patient would you like to open? Use their full name or MRN." : "Ask about practice policies, public information, or general medicine.");
+    });
 
     function addMessage(role, text, sources = []) {
       const message = document.createElement("article");
@@ -58,13 +89,14 @@
       const text = input.value.trim();
       if (!text) return;
 
-      const selectedMode = "auto";
-      const requestMessages = selectedMode === "medicine"
+      const selectedMode = mode?.value || "auto";
+      const requestMessages = selectedMode === "medicine" || selectedMode === "records"
         ? [{ role: "user", content: text }]
         : [...conversation, { role: "user", content: text }];
       addMessage("user", text);
       input.value = "";
       submit.disabled = true;
+      if (mode) mode.disabled = true;
       status.textContent = "Thinking…";
 
       try {
@@ -80,7 +112,8 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "The assistant could not complete that request.");
 
-        if (selectedMode !== "medicine") {
+        if (result.record_mode && mode) { mode.value = "records"; previousMode = "records"; conversation.length = 0; }
+        if (selectedMode !== "medicine" && selectedMode !== "records" && !result.record_mode) {
           conversation.push({ role: "user", content: text }, { role: "assistant", content: result.answer });
           while (conversation.length > 8) conversation.splice(0, 2);
         }
@@ -93,6 +126,7 @@
         status.textContent = "";
       } finally {
         submit.disabled = false;
+        if (mode) mode.disabled = false;
         input.focus();
       }
     });

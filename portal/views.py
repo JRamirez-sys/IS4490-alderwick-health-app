@@ -179,7 +179,12 @@ def visit_detail(request, pk):
     patient = current_patient(request)
     visit = get_object_or_404(Visit, pk=pk, patient=patient, status=Visit.Status.SIGNED)
     log_event(request, AuditLog.Action.VIEW_VISIT, patient=patient, target=visit)
-    return render(request, "portal/visit_detail.html", {"patient": patient, "visit": visit})
+    from django.apps import apps
+    addenda = []
+    if apps.is_installed("staff_profiles"):
+        from staff_profiles.models import VisitAmendment
+        addenda = VisitAmendment.objects.filter(visit=visit).exclude(patient_addendum="").values("created_at", "patient_addendum")
+    return render(request, "portal/visit_detail.html", {"patient": patient, "visit": visit, "patient_addenda": addenda})
 
 
 @patient_required
