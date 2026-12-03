@@ -1,0 +1,8 @@
+{% extends "staff_profiles/base.html" %}
+{% block content %}
+<section class="card"><h1>Review {{ operation }} of {{ kind }}</h1>
+<p>Record: <strong>{{ target }}</strong></p>
+{% if kind == 'patient' %}<p>Archiving removes the patient from the active staff profile workspace but retains medical history and patient portal access.</p>{% else %}<p>Archiving suspends staff sign-in and provider availability where applicable. Records are retained.</p>{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}<button class="btn btn-primary" name="decision" value="confirm" type="submit">Confirm {{ operation }}</button> <a href="{% url 'staff_profiles:archive_directory' %}">Cancel</a></form></section>
+{% endblock %}

@@ -34,7 +34,7 @@ from clinic.models import (
     PolicyDocument,
     Provider,
 )
-from clinic.services import SlotUnavailable, book_appointment, parse_slot_value, reply_to_thread
+from clinic.services import SlotUnavailable, active_patients, book_appointment, parse_slot_value, patient_is_archived, reply_to_thread
 
 from .forms import CancelForm, DeclineForm, NewPatientDetailsForm, ReplyForm, StaffNotesForm
 from .policies import build_patient_policy_pdf
@@ -358,6 +358,12 @@ def _book_request(request, appointment_request):
 
     patient = appointment_request.patient
     if patient is None:
+        # Do not create a duplicate chart when a matching archived identity exists.
+        matches = Patient.objects.filter(first_name__iexact=appointment_request.first_name,
+            last_name__iexact=appointment_request.last_name, date_of_birth=appointment_request.date_of_birth)
+        if any(patient_is_archived(match) for match in matches):
+            messages.error(request, "A matching archived patient exists. Ask an administrator to review restoration before booking.")
+            return redirect("frontdesk:request_detail", pk=appointment_request.pk)
         details = NewPatientDetailsForm(request.POST)
         sex = details.cleaned_data["sex"] if details.is_valid() else Patient.Sex.OTHER
         patient = Patient.objects.create(
@@ -576,7 +582,7 @@ def patient_search(request):
         parts = query.split()
         if len(parts) == 2:
             filters |= Q(first_name__icontains=parts[0], last_name__icontains=parts[1])
-        patients = Patient.objects.filter(filters).select_related("primary_provider", "insurance_plan")[:50]
+        patients = active_patients(Patient.objects.filter(filters)).select_related("primary_provider", "insurance_plan")[:50]
     return render(request, "frontdesk/patient_search.html", {"query": query, "patients": patients})
 
 

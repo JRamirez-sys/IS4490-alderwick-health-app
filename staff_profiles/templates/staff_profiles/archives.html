@@ -1,0 +1,6 @@
+{% extends "staff_profiles/base.html" %}
+{% block content %}
+<h1>Archived records</h1><p>Archives retain medical records and patient portal access. Restoring a record returns it to the active workspace.</p>
+<section class="card"><h2>Patients</h2><ul>{% for entry in patients %}<li>{{ entry.patient }} — {{ entry.archived_at }} <a href="{% url 'staff_profiles:archive_record' 'patient' entry.patient_id 'restore' %}">Review restoration</a></li>{% empty %}<li>No archived patients.</li>{% endfor %}</ul></section>
+<section class="card"><h2>Staff accounts</h2><ul>{% for entry in staff %}<li>{{ entry.employee.display_name }} — {{ entry.archived_at }} <a href="{% url 'staff_profiles:archive_record' 'staff' entry.employee_id 'restore' %}">Review restoration</a></li>{% empty %}<li>No archived staff.</li>{% endfor %}</ul></section>
+{% endblock %}

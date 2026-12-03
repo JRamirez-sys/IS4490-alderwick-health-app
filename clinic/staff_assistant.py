@@ -3,6 +3,7 @@
 import json
 import re
 
+from django.apps import apps
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
@@ -305,6 +306,11 @@ def chat(request):
 
     try:
         payload = json.loads(request.body)
+        if apps.is_installed("staff_profiles"):
+            from staff_profiles.record_chat import dispatch
+            record_reply = dispatch(request, payload)
+            if record_reply is not None:
+                return record_reply
         mode, conversation = _validate_conversation(payload)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         message = str(exc) or "The request is invalid. Please try again."

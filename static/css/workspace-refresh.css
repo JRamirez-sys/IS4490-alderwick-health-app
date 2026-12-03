@@ -1,0 +1,104 @@
+/* ---------- Professional workspace refresh (sandbox) ---------- */
+:root {
+  --brand:#08696b; --brand-dark:#075153; --brand-light:#e2f3f0;
+  --navy:#132d43; --accent:#a95416; --accent-light:#fff1df;
+  --ink:#203343; --muted:#526575; --line:#dce5e9; --page:#f3f6f8;
+  --radius:12px; --shadow:0 1px 2px rgba(19,45,67,.04),0 4px 12px rgba(19,45,67,.04);
+  --font:Inter,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+}
+body {font-size:14px;line-height:1.55}
+h1,h2,h3,h4 {letter-spacing:-.025em}
+h1 {font-size:2rem;font-weight:700} h2 {font-size:1.35rem}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid #179c9d;outline-offset:3px}
+.container {max-width:1320px;padding-inline:28px}
+.page {padding-block:36px 56px}
+.site-header .container {min-height:78px;gap:20px}
+.main-nav a {font-size:.92rem;padding:9px 10px}
+.brand {letter-spacing:-.02em}
+.brand small {letter-spacing:.045em}
+.btn {min-height:40px;border-radius:8px;font-weight:650}
+.btn-sm {min-height:32px}
+.btn-accent:hover {background:#87400f}
+.hero {padding:76px 0 80px;background:linear-gradient(115deg,#10364b 0%,#075153 55%,#087b77 100%)}
+.hero h1 {font-size:clamp(2rem,4.2vw,3.25rem);line-height:1.12;max-width:760px;letter-spacing:-.045em}
+.hero p {max-width:690px;font-size:1.1rem}
+.hero-search {max-width:1030px;padding:16px;border:1px solid #e0ecea}
+.section {padding:48px 0}
+.page-header {margin-bottom:24px;align-items:center}
+.page-header p {font-size:.95rem}
+.grid {gap:20px}
+.card {min-width:0;overflow-wrap:anywhere}
+.card-header {padding:16px 20px}
+.card-header h2,.card-header h3 {font-size:1.08rem;font-weight:700}
+.card-header>a {font-size:.88rem;font-weight:650}
+.card-body {padding:22px}
+.stat {padding:20px 22px;min-height:114px;position:relative}
+.stat .label {font-size:.76rem;letter-spacing:.045em;line-height:1.4}
+.stat .value {font-size:2.15rem;letter-spacing:-.045em;margin-top:9px;font-variant-numeric:tabular-nums}
+.stat .hint {margin-top:5px}
+.stat-accent {border-top:3px solid var(--brand)}
+.stat-warn {border-top:3px solid #bb7731}
+.table th {background:#f4f7f9;padding:12px 16px}
+.table td {padding:13px 16px;vertical-align:middle}
+.table tbody tr:hover td {background:#f5faf9}
+.table td a {font-weight:600}
+.list>li {padding:15px 20px}
+.input,select.input,textarea.input {border-color:#c6d4dc;border-radius:8px;min-height:40px}
+.staff-shell {grid-template-columns:256px minmax(0,1fr)}
+.staff-sidebar {background:linear-gradient(175deg,#132d43,#10283b);padding:22px 16px;gap:5px}
+.staff-sidebar .brand {padding:2px 8px 25px}
+.staff-sidebar .nav-label {color:#a6bdcc;letter-spacing:.1em;padding-top:18px}
+.staff-sidebar a.nav-item {padding:10px 12px;border-left:3px solid transparent;border-radius:8px;min-height:41px}
+.staff-sidebar a.nav-item.active {background:#21465b;border-left-color:#62d2bf;color:#fff;font-weight:650}
+.staff-sidebar .sidebar-footer {border-top:1px solid #335064;margin-top:auto;padding-top:16px;color:#b4c6d2}
+.staff-topbar {min-height:70px;padding:12px 32px}
+.staff-content {max-width:1680px;margin:0 auto;padding:32px 32px 56px}
+.staff-topbar .who {gap:12px}
+.subnav a {padding:14px 14px}
+.operations-calendar-day {background:#f8fbfc}
+.operations-calendar-appointment {background:#eaf4f2;border-left:3px solid var(--brand)}
+.operations-brief-intro {padding:22px}
+.site-footer {padding-block:48px 32px}
+.workspace-kicker {font-size:.73rem;color:var(--brand);font-weight:750;text-transform:uppercase;letter-spacing:.1em;margin:0 0 5px}
+.workspace-section {margin-bottom:24px}
+.workspace-section .card-header {flex-wrap:wrap}
+.workspace-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0 0 24px}
+.workspace-metrics>div {background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:19px 20px;min-width:0}
+.workspace-metrics dt {font-size:.78rem;font-weight:650;color:var(--muted);letter-spacing:.015em}
+.workspace-metrics dd {margin:8px 0 0;font-size:1.85rem;line-height:1.2;color:var(--navy);font-weight:700;letter-spacing:-.035em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.workspace-metrics .metric-detail dd {font-size:.9rem;letter-spacing:0;line-height:1.55}
+.workspace-search {display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--line)}
+.workspace-search .field {flex:1;max-width:440px;min-width:180px}
+.workspace-search label {display:block;font-size:.78rem;font-weight:650;color:var(--muted);margin-bottom:4px}
+.workspace-section .table-wrap {border-radius:0 0 var(--radius) var(--radius)}
+.profile-workspace>.card {padding:20px;margin:0 0 20px}
+.profile-workspace>.card>h2 {margin:0 0 14px}
+.profile-workspace>.card>dl {display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,3fr);gap:10px 20px}
+.profile-workspace>.card>dl dt {color:var(--muted);font-weight:600}
+.profile-workspace>.card>dl dd {margin:0;overflow-wrap:anywhere}
+.profile-workspace>.card>ul {padding-left:20px}
+.profile-workspace>.card>ul li {padding:8px 0}
+.profile-workspace input:not([type=checkbox]):not([type=radio]),.profile-workspace select,.profile-workspace textarea {max-width:100%;padding:9px 11px;border:1px solid #c6d4dc;border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+@media(max-width:980px){
+ .staff-shell {grid-template-columns:1fr}
+ .staff-sidebar {padding:12px 16px}
+ .staff-sidebar .brand {padding:4px 8px}
+ .staff-content {padding:24px}
+ .staff-topbar {padding:12px 24px}
+ .workspace-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .site-header .container {gap:12px 16px}
+}
+@media(max-width:640px){
+ .container {padding-inline:16px}
+ .page {padding-block:24px 40px}
+ .staff-content,.staff-topbar {padding:16px}
+ .hero {padding:42px 0}
+ .hero h1 {font-size:2rem}
+ .workspace-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .workspace-metrics>div {padding:14px}
+ .workspace-metrics dd {font-size:1.45rem}
+ .workspace-search .field {min-width:0;max-width:none;flex-basis:100%}
+ .workspace-search .btn {width:100%}
+ .profile-workspace>.card>dl {grid-template-columns:1fr;gap:4px}
+ .profile-workspace>.card>dl dd {margin-bottom:10px}
+}

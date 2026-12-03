@@ -41,7 +41,11 @@ INSTALLED_APPS = [
     "aiops",
     "chatbot",
     "devtools",
+    "staff_profiles",
 ]
+
+# Record interpretation by an external model is restricted to explicit fictional demos.
+ALDERWICK_SYNTHETIC_RECORD_CHAT = os.environ.get("ALDERWICK_SYNTHETIC_RECORD_CHAT") == "1"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

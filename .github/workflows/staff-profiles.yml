@@ -1,0 +1,54 @@
+name: Staff profiles V1 verification
+on:
+  push:
+    branches: [main, staff-workspace-v1]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Django checks and migrations
+        run: |
+          python manage.py check --settings=config.settings
+          python manage.py makemigrations --check --dry-run --settings=config.settings
+          python manage.py migrate --noinput --settings=config.settings
+      - name: New workspace tests
+        run: python manage.py test staff_profiles --settings=config.settings --verbosity 2
+      - name: Existing regression suite
+        if: always()
+        run: python manage.py test accounts aiops audit chatbot clinic clinician devtools frontdesk portal public --settings=config.settings --verbosity 2
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python manage.py migrate --noinput --settings=config.settings
+      - name: Real browser smoke test and screenshots
+        run: python -m staff_profiles.browser_smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alderwick-live-browser-screenshots
+          path: browser-screenshots/
+          if-no-files-found: warn
