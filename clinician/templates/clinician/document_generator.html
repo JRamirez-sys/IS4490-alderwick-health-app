@@ -1,0 +1,81 @@
+{% extends "clinician/base.html" %}
+{% load static %}
+{% block title %}Document generator | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Document generator</h1>
+    <p>Prepare clinician-reviewed drafts and printable templates.</p>
+  </div>
+</div>
+<div class="document-generator-grid">
+  <section class="card document-generator-card" aria-labelledby="absence-document-title">
+    <div class="card-header">
+      <div>
+        <h2 id="absence-document-title">Work or school absence note</h2>
+        <p class="muted">AI can suggest neutral wording for your review.</p>
+      </div>
+    </div>
+    <form id="absence-document-form" class="card-body document-generator-form"
+      method="post" action="{% url 'clinician:download_document' %}"
+      data-draft-endpoint="{% url 'clinician:absence_note_draft' %}">
+      {% csrf_token %}
+      <input type="hidden" name="document_type" value="absence_note">
+      <p class="document-generator-notice">
+        Patient details are entered manually and are not sent to AI. AI receives only a generic wording request.
+        Review and edit the draft before downloading or issuing it.
+      </p>
+      {% include "includes/form_errors.html" with form=absence_form %}
+      {% include "includes/field.html" with field=absence_form.patient_name %}
+      <div class="form-grid">
+        {% include "includes/field.html" with field=absence_form.absence_start %}
+        {% include "includes/field.html" with field=absence_form.absence_end %}
+      </div>
+      {% include "includes/field.html" with field=absence_form.return_date %}
+      <div class="document-generator-draft">
+        {% include "includes/field.html" with field=absence_form.draft_text %}
+        <div class="document-generator-actions">
+          <button id="generate-absence-wording" class="btn btn-secondary" type="button">Draft wording with AI</button>
+          <span id="absence-draft-status" class="muted" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">Download absence note PDF</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card document-generator-card" aria-labelledby="medication-document-title">
+    <div class="card-header">
+      <div>
+        <h2 id="medication-document-title">Medication order template</h2>
+        <p class="muted">A printable form for details you enter as the prescriber.</p>
+      </div>
+    </div>
+    <form class="card-body document-generator-form" method="post" action="{% url 'clinician:download_document' %}">
+      {% csrf_token %}
+      <input type="hidden" name="document_type" value="medication_template">
+      <p class="document-generator-notice document-generator-warning">
+        No medication or dose is generated or changed by AI. This sample PDF is not valid for dispensing;
+        verify every order detail and complete applicable requirements.
+      </p>
+      {% include "includes/form_errors.html" with form=prescription_form %}
+      {% include "includes/field.html" with field=prescription_form.patient_name %}
+      {% include "includes/field.html" with field=prescription_form.medication %}
+      <div class="form-grid">
+        {% include "includes/field.html" with field=prescription_form.strength %}
+        {% include "includes/field.html" with field=prescription_form.quantity %}
+      </div>
+      {% include "includes/field.html" with field=prescription_form.directions %}
+      <div class="form-grid">
+        {% include "includes/field.html" with field=prescription_form.refills %}
+        {% include "includes/field.html" with field=prescription_form.pharmacy %}
+      </div>
+      <div class="form-actions">
+        <button class="btn" type="submit">Download medication template PDF</button>
+      </div>
+    </form>
+  </section>
+</div>
+<script src="{% static 'js/document_generator.js' %}?v=20261203-1" defer></script>
+{% endblock %}

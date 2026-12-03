@@ -15,6 +15,8 @@ class AIOperation(models.Model):
         STAFF_POLICY_ASSISTANT = "staff_policy_assistant", "Staff policy assistant"
         DAILY_OPERATIONS_BRIEF = "daily_operations_brief", "Daily operations brief"
         MEDICINE_LOOKUP = "medicine_lookup", "Medicine lookup"
+        CLINICIAN_DOCUMENT_DRAFT = "clinician_document_draft", "Clinician document draft"
+        PORTAL_HEALTH_LOOKUP = "portal_health_lookup", "Patient portal health lookup"
         PUBLIC_WEBSITE_ASSISTANT = "public_website_assistant", "Public website assistant"
         PUBLIC_VISITOR_CHAT_RAG = "public_visitor_chat_rag", "Public visitor chatbot RAG"
         PUBLIC_PROVIDER_CONCIERGE = "public_provider_concierge", "Public provider concierge"

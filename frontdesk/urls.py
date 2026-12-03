@@ -6,6 +6,12 @@ app_name = "frontdesk"
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("documents/", views.patient_documents, name="patient_documents"),
+    path(
+        "documents/<slug:slug>/download/",
+        views.download_patient_document,
+        name="download_patient_document",
+    ),
     path("operations-brief/", views.operations_brief, name="operations_brief"),
     path("requests/", views.request_list, name="requests"),
     path("requests/<int:pk>/", views.request_detail, name="request_detail"),

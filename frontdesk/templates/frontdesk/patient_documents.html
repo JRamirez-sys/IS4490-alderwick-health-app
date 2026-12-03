@@ -1,0 +1,35 @@
+{% extends "frontdesk/base.html" %}
+{% block title %}Printable patient documents | Alderwick{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Printable patient documents</h1>
+    <p>Download the complete, currently published version of a patient resource as a print-ready PDF.</p>
+  </div>
+</div>
+<p class="document-generator-notice" style="margin-bottom:18px">
+  These PDFs use the published policy text and effective date. They are not AI summaries; check the date before handing out a printed copy.
+</p>
+{% for category, documents in groups %}
+<section class="card" style="margin-bottom:18px">
+  <div class="card-header"><h2>{{ category }}</h2></div>
+  <ul class="list">
+    {% for document in documents %}
+    <li>
+      <div>
+        <strong>{{ document.title }}</strong>
+        <div class="sub">{{ document.summary }}</div>
+        <div class="sub">Effective {{ document.effective_date|date:"F j, Y" }}</div>
+      </div>
+      <div class="toolbar">
+        <a class="btn btn-secondary" href="{% url 'frontdesk:download_patient_document' document.slug %}">Download / print PDF</a>
+        <a href="{{ document.get_absolute_url }}" target="_blank" rel="noopener">View online</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% empty %}
+<div class="card empty">There are no published patient documents available.</div>
+{% endfor %}
+{% endblock %}

@@ -1,10 +1,12 @@
 import datetime
+import json
 from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from aiops.models import AIOperation
 from audit.models import AuditLog
 from clinic import gemini
 from clinic.models import Appointment, LabResult, Message, MessageThread, Visit
@@ -45,9 +47,116 @@ class ClinicianAccessTests(ClinicianTestCase):
         self.assertEqual(self.client.get(reverse("clinician:dashboard")).status_code, 404)
 
     def test_pages_render(self):
-        for name in ("dashboard", "schedule", "patients", "inbox"):
+        for name in ("dashboard", "schedule", "patients", "inbox", "document_generator"):
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"clinician:{name}")).status_code, 200)
+
+
+class ClinicianDocumentGeneratorTests(ClinicianTestCase):
+    def test_generator_explains_review_and_prescription_safety(self):
+        response = self.client.get(reverse("clinician:document_generator"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Work or school absence note")
+        self.assertContains(response, "Patient details are entered manually and are not sent to AI.")
+        self.assertContains(response, "Medication order template")
+        self.assertContains(response, "No medication or dose is generated or changed by AI.")
+
+    def test_absence_note_ai_draft_uses_temperature_zero_without_patient_details(self):
+        with mock.patch(
+            "clinician.documents.gemini.generate_text",
+            return_value="Please excuse the above-named patient for the dates indicated.",
+        ) as generate:
+            response = self.client.post(
+                reverse("clinician:absence_note_draft"),
+                data=json.dumps({"patient_name": "Private Test Name", "absence_start": "2026-01-02"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"draft": "Please excuse the above-named patient for the dates indicated."},
+        )
+        self.assertNotIn("Private Test Name", generate.call_args.args[0])
+        self.assertEqual(generate.call_args.kwargs["temperature"], 0)
+        self.assertEqual(
+            generate.call_args.kwargs["operation"],
+            AIOperation.Operation.CLINICIAN_DOCUMENT_DRAFT,
+        )
+        self.assertEqual(generate.call_args.kwargs["actor_role"], "doctor")
+
+    def test_absence_note_download_is_a_pdf_and_does_not_call_ai(self):
+        with mock.patch("clinician.documents.gemini.generate_text") as generate:
+            response = self.client.post(
+                reverse("clinician:download_document"),
+                {
+                    "document_type": "absence_note",
+                    "patient_name": "Taylor Patient",
+                    "absence_start": "2026-01-02",
+                    "absence_end": "2026-01-03",
+                    "return_date": "2026-01-04",
+                    "draft_text": "Please excuse the above-named patient for the dates indicated.",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        self.assertIn("work-school-absence-note-draft.pdf", response["Content-Disposition"])
+        generate.assert_not_called()
+
+    def test_medication_template_uses_only_doctor_entered_details(self):
+        with (
+            mock.patch("clinician.views.build_medication_template_pdf", return_value=b"%PDF-template") as build_pdf,
+            mock.patch("clinician.documents.gemini.generate_text") as generate,
+        ):
+            response = self.client.post(
+                reverse("clinician:download_document"),
+                {
+                    "document_type": "medication_template",
+                    "patient_name": "Taylor Patient",
+                    "medication": "Example Medicine",
+                    "strength": "10 mg",
+                    "directions": "Take as directed by the prescriber.",
+                    "quantity": "30",
+                    "refills": "0",
+                    "pharmacy": "Example Pharmacy",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(
+            build_pdf.call_args.kwargs["form_data"]["medication"],
+            "Example Medicine",
+        )
+        self.assertEqual(build_pdf.call_args.kwargs["form_data"]["strength"], "10 mg")
+        generate.assert_not_called()
+
+    def test_invalid_absence_dates_are_rejected(self):
+        response = self.client.post(
+            reverse("clinician:download_document"),
+            {
+                "document_type": "absence_note",
+                "patient_name": "Taylor Patient",
+                "absence_start": "2026-01-04",
+                "absence_end": "2026-01-03",
+                "return_date": "",
+                "draft_text": "Please excuse the above-named patient.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "The last day cannot be before the first day.", status_code=400)
+
+    def test_non_clinicians_cannot_generate_or_download_documents(self):
+        for role in ("patient", "front_office", "ai_engineer"):
+            with self.subTest(role=role):
+                self.client.force_login(make_user(role))
+                self.assertEqual(self.client.get(reverse("clinician:document_generator")).status_code, 403)
+                self.assertEqual(self.client.post(reverse("clinician:absence_note_draft")).status_code, 403)
+                self.assertEqual(self.client.post(reverse("clinician:download_document")).status_code, 403)
 
 
 class DashboardAndScheduleTests(ClinicianTestCase):

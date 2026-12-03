@@ -1,13 +1,26 @@
 {% extends "layouts/public.html" %}
 {% block title %}{{ document.title }} | Alderwick Family Health{% endblock %}
 {% block content %}
-<div class="breadcrumbs"><a href="{% url 'public:resource_list' %}">Patient resources</a> / {{ document.title }}</div>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{% url 'public:resource_list' %}">Patient resources</a>
+  <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ document.title }}</span>
+</nav>
 <div class="layout-main-aside">
-  <article class="card"><div class="card-body prose">
-    <h1>{{ document.title }}</h1>
-    <p class="muted">Effective {{ document.effective_date|date:"F j, Y" }}</p>
-    {{ document.body|simple_markdown }}
-  </div></article>
+  <article class="card policy-document">
+    <header class="policy-document-header">
+      <p class="policy-document-category">{{ document.get_category_display }}</p>
+      <h1>{{ document.title }}</h1>
+      <p class="policy-document-summary">{{ document.summary }}</p>
+      <div class="policy-document-meta">
+        <span class="policy-document-meta-label">Effective date</span>
+        <time datetime="{{ document.effective_date|date:'Y-m-d' }}">{{ document.effective_date|date:"F j, Y" }}</time>
+      </div>
+    </header>
+    <div class="policy-document-body prose">
+      {{ document.body|simple_markdown }}
+    </div>
+  </article>
   <aside class="resource-detail-aside">
     {% if summary_available %}
     <details class="card policy-summary-widget" {% if summary_form.errors %}open{% endif %}>

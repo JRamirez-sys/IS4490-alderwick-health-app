@@ -402,6 +402,33 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .medicine-result-sources-heading { padding: 0 20px; }
 .medicine-result-sources { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 20px 20px; list-style: none; }
 .medicine-result-sources li { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #f9fbfb; font-size: .85rem; }
+.portal-health-lookup { max-width: 860px; overflow: hidden; }
+.portal-health-lookup .card-header { padding: 20px; }
+.portal-health-lookup .card-header h2 { margin-bottom: 4px; }
+.portal-health-lookup .card-header p { margin: 0; font-size: .88rem; }
+.health-lookup-notice { margin: 0; padding: 13px 15px; border-left: 3px solid var(--brand); border-radius: 7px; background: #f3f8f8; color: var(--muted); font-size: .87rem; line-height: 1.55; }
+.health-lookup-fields { display: grid; grid-template-columns: minmax(170px, .7fr) minmax(0, 1.3fr); gap: 14px; }
+.health-lookup-result { padding: 0 20px 20px; }
+.health-lookup-result-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.health-lookup-result-header { padding: 18px 20px; background: var(--brand-light); border-bottom: 1px solid var(--line); }
+.health-lookup-result-header span { display: block; margin-bottom: 4px; color: var(--brand-dark); font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.health-lookup-result-header h2 { margin: 0; }
+.health-lookup-answer { margin: 0; padding: 20px; line-height: 1.7; white-space: pre-line; }
+.health-lookup-sources-heading { margin: 0; padding: 0 20px 8px; font-size: 1rem; }
+.health-lookup-sources { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 20px 20px; list-style: none; }
+.health-lookup-sources li { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #f9fbfb; font-size: .85rem; }
+.health-lookup-help { margin: 0; padding: 14px 20px; border-top: 1px solid var(--line); background: #fafcfc; color: var(--muted); font-size: .84rem; }
+.document-generator-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.document-generator-card { overflow: hidden; }
+.document-generator-card .card-header h2 { margin-bottom: 4px; }
+.document-generator-card .card-header p { margin: 0; font-size: .86rem; }
+.document-generator-form { display: grid; gap: 14px; }
+.document-generator-notice { margin: 0; padding: 12px 14px; border-left: 3px solid var(--brand); border-radius: 7px; background: #f3f8f8; color: var(--muted); font-size: .84rem; line-height: 1.55; }
+.document-generator-warning { border-left-color: var(--warning); background: var(--warning-light); }
+.document-generator-draft { display: grid; gap: 9px; padding-top: 14px; border-top: 1px solid var(--line); }
+.document-generator-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.document-generator-actions .btn:disabled { opacity: .65; cursor: wait; }
+.document-generator-actions .muted { font-size: .84rem; }
 .medicine-allergy-check { padding: 18px 20px; border-top: 1px solid var(--line); }
 .medicine-allergy-check h3 { margin: 0 0 8px; }
 .medicine-allergy-disclaimer { color: var(--muted); font-size: .88rem; line-height: 1.5; }
@@ -485,9 +512,21 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .site-footer .legal { border-top: 1px solid rgba(255,255,255,.12); margin-top: 28px; padding-top: 18px; font-size: .8rem; color: #8aa1b0; }
 
 /* ---------- policy documents ---------- */
-.prose h3 { margin-top: 1.4em; }
-.prose ul { padding-left: 20px; }
-.prose li { margin-bottom: 4px; }
+.policy-document { overflow: hidden; }
+.policy-document-header { padding: clamp(24px, 5vw, 40px); border-bottom: 1px solid var(--line); background: linear-gradient(135deg, #f8fbfb, #fff 72%); }
+.policy-document-category { margin: 0 0 10px; color: var(--brand-dark); font-size: .76rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.policy-document-header h1 { max-width: 22ch; margin-bottom: 12px; font-size: clamp(1.8rem, 3vw, 2.4rem); }
+.policy-document-summary { max-width: 68ch; margin: 0 0 20px; color: var(--muted); font-size: 1.04rem; line-height: 1.65; }
+.policy-document-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; color: var(--ink); font-size: .88rem; }
+.policy-document-meta-label { color: var(--muted); }
+.policy-document-body { max-width: 82ch; padding: clamp(24px, 5vw, 40px); font-size: 1rem; line-height: 1.75; }
+.prose p { margin-bottom: 1.15em; }
+.prose h3 { margin: 1.8em 0 .65em; color: var(--navy); font-size: 1.12rem; }
+.prose h3:first-child { margin-top: 0; }
+.prose ul { display: grid; gap: 8px; padding-left: 1.35em; }
+.prose li { padding-left: 3px; }
+.prose li::marker { color: var(--brand); }
+.prose > :last-child { margin-bottom: 0; }
 
 /* ---------- pagination ---------- */
 .pagination { display: flex; gap: 6px; justify-content: center; margin-top: 20px; align-items: center; }
@@ -509,6 +548,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .layout-sidebar, .layout-main-aside { grid-template-columns: 1fr; }
+  .document-generator-grid { grid-template-columns: 1fr; }
   .provider-card { grid-template-columns: 64px minmax(0, 1fr); }
   .provider-card .next-available { grid-column: 1 / -1; }
   .hero-search { grid-template-columns: 1fr 1fr; }
@@ -543,4 +583,5 @@ table.table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .operations-brief-form, .operations-brief-form .btn { width: 100%; }
   .public-summary-options { grid-template-columns: 1fr; }
   .public-summary-submit { width: 100%; }
+  .health-lookup-fields { grid-template-columns: 1fr; }
 }

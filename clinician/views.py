@@ -3,7 +3,7 @@ import datetime
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -25,9 +25,14 @@ from clinic.operations_brief import (
 from clinic.models import Appointment, LabResult, Message, MessageThread, Patient, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
 
-from .forms import ReplyForm, VisitNoteForm
+from .documents import build_absence_note_pdf, build_medication_template_pdf, generate_absence_note_draft
+from .forms import AbsenceDocumentForm, MedicationTemplateForm, ReplyForm, VisitNoteForm
 
 doctor_required = role_required(User.Role.DOCTOR)
+DOCUMENT_DRAFT_RATE_KEY = "clinician_absence_note_drafts"
+DOCUMENT_DRAFT_RATE_WINDOW_SECONDS = 15 * 60
+DOCUMENT_DRAFT_MAX_REQUESTS_PER_WINDOW = 5
+DOCUMENT_DRAFT_MAX_REQUEST_BYTES = 1_000
 
 
 def current_provider(request):
@@ -47,6 +52,111 @@ def _day_bounds(day):
     tz = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.datetime.combine(day, datetime.time.min), tz)
     return start, start + datetime.timedelta(days=1)
+
+
+def _document_draft_rate_limit_allows(request):
+    now = timezone.now().timestamp()
+    recent_requests = [
+        timestamp
+        for timestamp in request.session.get(DOCUMENT_DRAFT_RATE_KEY, [])
+        if isinstance(timestamp, (int, float))
+        and 0 <= now - timestamp < DOCUMENT_DRAFT_RATE_WINDOW_SECONDS
+    ]
+    if len(recent_requests) >= DOCUMENT_DRAFT_MAX_REQUESTS_PER_WINDOW:
+        request.session[DOCUMENT_DRAFT_RATE_KEY] = recent_requests
+        return False
+    recent_requests.append(now)
+    request.session[DOCUMENT_DRAFT_RATE_KEY] = recent_requests
+    return True
+
+
+def _document_generator_context(provider, absence_form=None, prescription_form=None):
+    return {
+        "provider": provider,
+        "absence_form": absence_form or AbsenceDocumentForm(),
+        "prescription_form": prescription_form or MedicationTemplateForm(),
+    }
+
+
+@doctor_required
+def document_generator(request):
+    provider = current_provider(request)
+    return render(
+        request,
+        "clinician/document_generator.html",
+        _document_generator_context(provider),
+    )
+
+
+@doctor_required
+@require_POST
+def absence_note_draft(request):
+    current_provider(request)
+    if len(request.body) > DOCUMENT_DRAFT_MAX_REQUEST_BYTES:
+        return JsonResponse({"error": "This request is too long."}, status=413)
+    if not _document_draft_rate_limit_allows(request):
+        return JsonResponse(
+            {"error": "You've reached the short-term draft limit. Please wait and try again."},
+            status=429,
+        )
+    try:
+        draft = generate_absence_note_draft(request.user.role)
+    except gemini.GeminiError:
+        return JsonResponse(
+            {"error": "AI drafting is unavailable right now. You can enter the note wording manually."},
+            status=503,
+        )
+    return JsonResponse({"draft": draft})
+
+
+@doctor_required
+@require_POST
+def download_document(request):
+    provider = current_provider(request)
+    document_type = request.POST.get("document_type")
+
+    if document_type == "absence_note":
+        form = AbsenceDocumentForm(request.POST)
+        if not form.is_valid():
+            return render(
+                request,
+                "clinician/document_generator.html",
+                _document_generator_context(provider, absence_form=form),
+                status=400,
+            )
+        data = form.cleaned_data
+        pdf = build_absence_note_pdf(
+            patient_name=data["patient_name"],
+            absence_start=data["absence_start"],
+            absence_end=data["absence_end"],
+            return_date=data["return_date"],
+            draft_text=data["draft_text"],
+            provider_name=provider.display_name,
+        )
+        filename = "work-school-absence-note-draft.pdf"
+    elif document_type == "medication_template":
+        form = MedicationTemplateForm(request.POST)
+        if not form.is_valid():
+            return render(
+                request,
+                "clinician/document_generator.html",
+                _document_generator_context(provider, prescription_form=form),
+                status=400,
+            )
+        pdf = build_medication_template_pdf(
+            form_data={
+                **form.cleaned_data,
+                "date": timezone.localdate(),
+            },
+            provider_name=provider.display_name,
+        )
+        filename = "medication-order-template.pdf"
+    else:
+        return HttpResponseBadRequest("Choose a supported document type.")
+
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 @doctor_required

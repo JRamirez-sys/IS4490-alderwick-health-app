@@ -4,13 +4,17 @@
 
 Alderwick Health includes customer-facing, employee-facing, and AI-operations features. Customer features help visitors find and understand information already published by the clinic. Employee features support administrative tasks and general information lookup. AI engineers and administrators receive aggregate usage and audit summaries.
 
-The selection principle was to use Gemini where natural-language summarizing, translation, or grounded explanations add value, while keeping search, authorization, safety routing, and record access under application control. Most features exclude patient records and personal details. One deliberate exception is patient-portal page translation: it sends the visible page text selected for translation to Gemini and may therefore include patient-specific content. It is role/configuration controlled, disclosed in the user guide, and class demonstrations must use synthetic data only.
+The selection principle was to use Gemini where natural-language summarizing, translation, or grounded explanations add value, while keeping search, authorization, safety routing, and record access under application control. Most features exclude patient records and personal details. Patient health-topic lookups send only the topic the patient enters to Google's AI and Search services; they do not access the patient's chart. One deliberate exception is patient-portal page translation: it sends the visible page text selected for translation to Gemini and may therefore include patient-specific content. It is role/configuration controlled, disclosed in the user guide, and class demonstrations must use synthetic data only.
 
 ## Customer-facing feature: Visitor assistant
 
 ### What it does
 
 The homepage chatbot answers eligible questions about public clinic information, such as providers, insurance, locations, and published patient resources. The provider concierge offers a second customer workflow: visitors select directory filters, the application searches active provider listings, and Gemini summarizes the matches. Visitors can also request PDF/email summaries of public policies and the insurance acceptance matrix.
+
+### Patient health-topic lookup
+
+Patients can look up general information about a medicine, allergy, or health condition from the **Health topics** page in the authenticated portal. The lookup searches public health sources and displays validated citations. Only the selected topic type and entered topic are sent to Gemini with Google Search grounding; the feature never reads or sends the patient's medications, allergies, or conditions from their chart. Patients are told not to enter symptoms or personal details. The lookup is educational only: it does not diagnose, recommend treatment, or provide medication doses.
 
 ### How the chatbot works
 
@@ -35,6 +39,8 @@ Front-office staff and doctors can use the Employee assistant for questions abou
 
 For general medicine lookup, Gemini can invoke the `medicine_lookup_tool` through a single-tool function-calling loop. The tool validates the medicine-only input, uses Google Search grounding, and returns citations from approved medical/government sources. The application rejects patient identifiers and does not access patient charts for this lookup. Patient allergy matching is a separate, clinician-only, local read-only tool and is not sent to Gemini.
 
+The clinician **Document generator** can draft neutral work/school absence-note wording at temperature 0. Its prompt is fixed and contains no patient-entered details; doctors enter patient and date information separately, then review and edit the draft before downloading. The medication-order PDF is a deterministic sample template: medication, strength, directions, quantity, refills, and pharmacy are entered by the clinician and are never sent to or modified by AI. It is marked not valid for dispensing.
+
 This employee feature demonstrates an agent/tool workflow more explicitly than the visitor chatbot. The visitor chatbot is a controlled RAG workflow, not an autonomous planner that chooses arbitrary tools.
 
 ## Feature selection and business value
@@ -48,6 +54,8 @@ Selection was guided by the class requirement for a customer-facing Gemini featu
 | Provider concierge | Visitors can have trouble narrowing a large directory. | Filters current public provider listings by available choices and summarizes matches, helping visitors continue to a profile or appointment-request form. It does not make clinical-suitability decisions or book appointments. |
 | Public policy and insurance summaries | Long pages and plan matrices can be hard to review quickly or retain for later. | Produces downloadable/email PDFs based on approved source content. Content-keyed caching avoids repeat Gemini calls for unchanged policy/insurance summaries. It does not guarantee insurance coverage. |
 | Appointment-request summary | A visitor may want a short recap of their request after submitting it. | Summarizes only selected specialty, provider, and clinic choices so the visitor can review them. Identity, contact, insurance, and free text are excluded; these summaries are not cached. |
+| Patient health-topic lookup | Patients may want a plain-language reminder of what a medicine, allergy, or condition is. | Authenticated patients search public sources and receive validated citations. Only the entered topic is sent to Gemini/Search; chart data is excluded. It provides education, not diagnosis, treatment, or dosing advice. |
+| Clinician document generator | Doctors need common administrative documents without drafting from scratch. | Creates a reviewable absence-note draft from a fixed, patient-free AI prompt and a deterministic medication-order template from clinician-entered details. It does not select or alter medication orders; all drafts require clinician review. |
 | Employee assistant and public website assistant | Staff need quick access to published procedures and public clinic information and may need help drafting routine replies. | Reduces time spent searching while retaining staff review. Policy citations are validated; drafts are not sent automatically; the public-site assistant cannot retrieve patient or staff records. |
 | General medicine lookup | Staff may need to find reliable general medicine information. | Uses web-grounded public sources and a citation allowlist to make source review easier. It is general information, not patient-specific advice, and does not access charts. |
 | Clinician allergy matching | Clinicians need to check a medication name against an authorized patient's allergy list. | Provides a local, exact-name, read-only match within the clinician's authorized panel. This is not a Gemini call; it does not send patient data to Gemini, and its use is audited. |
@@ -60,13 +68,13 @@ Selection was guided by the class requirement for a customer-facing Gemini featu
 
 | Class concept | How the project applies it |
 |---|---|
-| Gemini | Customer chatbot answers, provider summaries, public document summaries, employee policy answers/drafts, and grounded medicine lookups use the shared Gemini integration. |
+| Gemini | Customer chatbot answers, provider summaries, public document summaries, patient health-topic explanations, clinician absence-note wording, employee policy answers/drafts, and grounded medicine lookups use the shared Gemini integration. |
 | RAG | Visitor questions retrieve current public provider or published policy records before generation. Employee policy answers retrieve published practice documents and validate returned source identifiers. |
 | Workflow | The visitor path classifies, retrieves, generates, validates, and falls back. Summary delivery retrieves approved public content, generates/reuses a summary, creates a PDF, and optionally emails it. |
 | AI agent and tools | The employee medicine lookup uses a Gemini function declaration for a constrained tool, validates its arguments, executes the tool, then asks Gemini to produce the final response. Other workflows use explicitly selected application tools. |
 | Observability | The AI Operations dashboard and monthly PDF report summarize operation counts, errors, duration, and available LangSmith root runs, traces, and spans. LangSmith requires credentials to show live data. |
 | Logging | Application operation records contain metadata such as operation, model, actor role, status, and duration, not prompts or replies. Public summary cache hits, misses, and stale-entry invalidations are recorded separately from Gemini calls. |
-| Testing | Django tests cover RAG retrieval and privacy boundaries, public/private policy filtering, tool use, model failures, limits, cache reuse/invalidation, dashboard metrics, and reports. |
+| Testing | Django tests cover RAG retrieval and privacy boundaries, public/private policy filtering, patient health-topic access and chart-data exclusion, clinician document access and AI input boundaries, tool use, model failures, limits, cache reuse/invalidation, dashboard metrics, and reports. |
 
 ## AI Operations dashboard and monthly report
 
@@ -93,6 +101,8 @@ An engineer can select a completed month and download a saved PDF report. The re
 - **Incomplete or outdated website content:** Retrieval uses current database records, but incorrect source records can still produce incorrect answers. Staff should keep published provider, insurance, and policy data accurate.
 - **Gemini unavailable, rate-limited, or misconfigured:** Public chatbot requests fall back to deterministic answers; other features show an availability error rather than a fabricated success. Summary generation is rate-limited and output length is bounded.
 - **Sensitive information:** The public RAG path sends a topic/filter and retrieved public facts, not the original visitor message. Most other tools exclude patient details. Translation is an explicit exception: selected text is sent to Gemini and portal-page text can contain patient-specific information. Staff are instructed not to enter patient details in general-purpose tools, and class demos must use synthetic records only.
+- **Patient health-topic lookup:** Search text is sent to Google's AI and Search services. The patient portal warns users to enter a general topic only, rejects common personal-context patterns, never reads chart data, and limits lookup frequency. Responses must have citations from approved public medical sources and do not provide diagnosis, treatment, or dosing advice.
+- **Clinician document drafts:** Temperature 0 does not guarantee factual accuracy. The absence-note model call receives only a fixed generic prompt; the doctor reviews and edits its wording and supplies dates and patient identity locally. Prescription/order values are manual and the sample PDF warns that it is not valid for dispensing.
 - **Email delivery failure:** The page reports the failure and offers PDF download as an alternative.
 - **Duplicate public summary cost:** The shared database cache reuses unchanged policy/insurance summaries. Source, prompt, or model changes invalidate the old summary on the next request. Cache hits are visible separately from actual Gemini calls.
 - **Missing LangSmith credentials or API outage:** LangSmith analytics are marked not configured or unavailable. The application dashboard remains usable, but live trace links and metrics will not appear.
@@ -150,7 +160,7 @@ These are distinct development-time and application-runtime tools:
 
 - **GitHub Copilot SDK in VS Code (coding assistant):** used during the project workflow to inspect the repository, implement and refine AI workflows, write/update tests and documentation, and interpret test results. Copilot is a development assistant; it is not called by the deployed Alderwick application.
 - **Google Gemini through Google's `google-genai` Python SDK:** the application's generative model integration. Calls use the shared wrapper in `clinic/gemini.py`, which centralizes configuration, limits, logging, and optional LangSmith tracing.
-- **Gemini Google Search grounding:** used for narrow public specialty explanations and general medicine lookup. Search-backed citations are filtered before being displayed.
+- **Gemini Google Search grounding:** used for narrow public specialty explanations, general medicine lookup, and patient health-topic information. Search-backed citations are filtered before being displayed.
 - **LangSmith:** optional tracing and aggregate observability for supported application runs. It is an external monitoring service, not a model and not required for local application-operation logging.
 - **Django's test runner and mocks:** used to exercise the application workflows reproducibly without calling paid external model services during automated tests.
 
@@ -160,6 +170,8 @@ No API keys belong in source control. The runtime keys are configured through lo
 
 - Customer RAG and deterministic routing: [chatbot/engine.py](./chatbot/engine.py) and [chatbot/views.py](./chatbot/views.py)
 - Customer provider search and summaries: [chatbot/concierge.py](./chatbot/concierge.py) and [public/ai_summaries.py](./public/ai_summaries.py)
+- Patient health-topic lookup: [portal/health_lookup.py](./portal/health_lookup.py) and [portal/views.py](./portal/views.py)
+- Clinician documents: [clinician/documents.py](./clinician/documents.py), [clinician/forms.py](./clinician/forms.py), and [clinician/views.py](./clinician/views.py)
 - Employee assistant and policy workflow: [clinic/staff_assistant.py](./clinic/staff_assistant.py)
 - Function-calling medicine agent and Gemini wrapper: [clinic/medicine_lookup.py](./clinic/medicine_lookup.py) and [clinic/gemini.py](./clinic/gemini.py)
 - Dashboard, analytics, and PDF reporting: [aiops/views.py](./aiops/views.py) and [aiops/reporting.py](./aiops/reporting.py)

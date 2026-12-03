@@ -75,6 +75,10 @@ For local development, put `LANGSMITH_API_KEY=your-key` in the root `.env` file;
 
 The staff **Medicine lookup** uses Google Search grounding and requires a configured Gemini key and a model that supports Google Search. It sends only the medicine name entered by staff, displays citations from trusted public domains, and does not access patient records. Search-grounding availability and pricing depend on your Google AI/Vertex AI account.
 
+Doctors can use the clinician **Document generator** to create an AI-assisted work/school absence-note draft and a printable medication-order template. The note draft uses temperature 0 and sends no patient-entered details to AI; doctors must review and edit it. Medication, strength, directions, quantity, and refills are entered by the doctor and are never generated or changed by AI. Both downloads are clearly marked for clinician review; the medication PDF is a fictional sample, not a valid prescription.
+
+Patients can use **Health topics** in the patient portal for general, source-linked information about medicines, allergies, and health conditions. Search terms are sent to Google's AI and Search services; the lookup does not access or send portal health records. It is not a diagnosis or a substitute for advice from a clinician or pharmacist.
+
 The staff **Employee assistant** combines questions about published practice policies and procedures, general medicine questions with trusted public citations, and response drafting for staff review. Medicine questions use the same Google Search grounding and patient-data safeguards as Medicine lookup. The assistant does not access patient records or provide patient-specific medical advice.
 
 ## Demo data

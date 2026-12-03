@@ -1,5 +1,6 @@
 import datetime
 import json
+from types import SimpleNamespace
 from unittest import mock
 
 from django.test import TestCase
@@ -52,8 +53,8 @@ class PortalAccessTests(PortalTestCase):
         self.assertEqual(self.client.get(reverse("portal:dashboard")).status_code, 404)
 
     def test_every_page_renders(self):
-        for name in ("dashboard", "appointments", "request_appointment", "health_summary", "lab_results", "visits",
-                     "messages", "new_message", "profile"):
+        for name in ("dashboard", "appointments", "request_appointment", "health_summary", "health_lookup",
+                     "lab_results", "visits", "messages", "new_message", "profile"):
             with self.subTest(page=name):
                 response = self.client.get(reverse(f"portal:{name}"))
                 self.assertEqual(response.status_code, 200)
@@ -64,13 +65,124 @@ class PortalAccessTests(PortalTestCase):
         self.patient.preferred_language = "Spanish"
         self.patient.save(update_fields=["preferred_language"])
 
-        for name in ("dashboard", "appointments", "request_appointment", "health_summary", "lab_results", "visits",
-                     "messages", "new_message", "profile"):
+        for name in ("dashboard", "appointments", "request_appointment", "health_summary", "health_lookup",
+                     "lab_results", "visits", "messages", "new_message", "profile"):
             with self.subTest(page=name):
                 response = self.client.get(reverse(f"portal:{name}"))
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(response, 'id="portal-page-translate-button"')
                 self.assertContains(response, "portal-translation.js")
+
+
+class PortalHealthLookupTests(PortalTestCase):
+    def post_lookup(self, topic_type="condition", topic="asthma"):
+        return self.client.post(
+            reverse("portal:health_lookup_search"),
+            json.dumps({"topic_type": topic_type, "topic": topic}),
+            content_type="application/json",
+        )
+
+    def grounded_response(self, sources, answer="Asthma is a condition that affects the airways."):
+        chunks = [
+            SimpleNamespace(web=SimpleNamespace(uri=url, title=title))
+            for url, title in sources
+        ]
+        return SimpleNamespace(
+            text=answer,
+            candidates=[
+                SimpleNamespace(
+                    grounding_metadata=SimpleNamespace(grounding_chunks=chunks),
+                )
+            ],
+        )
+
+    def test_patient_page_explains_general_reference_scope(self):
+        response = self.client.get(reverse("portal:health_lookup"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Health topics")
+        self.assertContains(response, "This lookup does not use your health record.")
+        self.assertContains(response, "Search trusted sources")
+
+    def test_search_uses_only_the_topic_and_returns_trusted_sources(self):
+        self.patient.allergies.create(
+            substance="Peanuts",
+            reaction="Hives",
+            severity=Allergy.Severity.SEVERE,
+        )
+        generated = self.grounded_response(
+            [
+                ("https://medlineplus.gov/asthma.html", "Asthma"),
+                ("https://example.com/asthma", "Untrusted source"),
+                ("http://cdc.gov/asthma", "Unencrypted source"),
+            ]
+        )
+        topics = (("medicine", "metformin"), ("allergy", "peanuts"), ("condition", "asthma"))
+        with mock.patch(
+            "portal.health_lookup.gemini.generate_with_google_search",
+            return_value=generated,
+        ) as generate:
+            for topic_type, topic in topics:
+                with self.subTest(topic_type=topic_type):
+                    response = self.post_lookup(topic_type=topic_type, topic=topic)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        response.json(),
+                        {
+                            "answer": "Asthma is a condition that affects the airways.",
+                            "sources": [{"title": "Asthma", "url": "https://medlineplus.gov/asthma.html"}],
+                        },
+                    )
+
+        self.assertEqual(
+            [json.loads(call.args[0]) for call in generate.call_args_list],
+            [
+                {"topic_type": topic_type, "topic": topic}
+                for topic_type, topic in topics
+            ],
+        )
+        self.assertIn("Do not diagnose", generate.call_args.kwargs["system_instruction"])
+        self.assertEqual(generate.call_args.kwargs["operation"], "portal_health_lookup")
+        self.assertEqual(generate.call_args.kwargs["actor_role"], "patient")
+
+    def test_invalid_or_personal_queries_are_rejected_without_model_calls(self):
+        with mock.patch("portal.health_lookup.gemini.generate_with_google_search") as generate:
+            personal = self.post_lookup(topic="I have symptoms of asthma")
+            invalid_type = self.post_lookup(topic_type=["condition"])
+
+        self.assertEqual(personal.status_code, 400)
+        self.assertEqual(invalid_type.status_code, 400)
+        generate.assert_not_called()
+
+    def test_lookup_fails_closed_without_trusted_sources(self):
+        generated = self.grounded_response([("https://example.com/asthma", "Untrusted source")])
+        with mock.patch(
+            "portal.health_lookup.gemini.generate_with_google_search",
+            return_value=generated,
+        ):
+            response = self.post_lookup()
+
+        self.assertEqual(response.status_code, 503)
+
+    def test_non_patients_cannot_use_lookup(self):
+        self.client.force_login(make_user("doctor"))
+        with mock.patch("portal.health_lookup.gemini.generate_with_google_search") as generate:
+            self.assertEqual(self.client.get(reverse("portal:health_lookup")).status_code, 403)
+            self.assertEqual(self.post_lookup().status_code, 403)
+        generate.assert_not_called()
+
+    def test_lookup_rate_limit_stops_additional_model_calls(self):
+        generated = self.grounded_response([("https://medlineplus.gov/asthma.html", "Asthma")])
+        with mock.patch(
+            "portal.health_lookup.gemini.generate_with_google_search",
+            return_value=generated,
+        ) as generate:
+            for _ in range(5):
+                self.assertEqual(self.post_lookup().status_code, 200)
+            limited = self.post_lookup()
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(generate.call_count, 5)
 
 
 class PortalPageTranslationTests(PortalTestCase):

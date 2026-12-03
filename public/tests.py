@@ -55,7 +55,10 @@ class DirectoryPageTests(TestCase):
         )
         cls.hidden = make_provider(first_name="Gone", last_name="Away", slug="gone-away", is_active=False)
         PolicyDocument.objects.create(
-            title="New Patient Policy", slug="new-patients", category="patient_policy", summary="s",
+            title="New Patient Policy",
+            slug="new-patients",
+            category="patient_policy",
+            summary="How to become an Alderwick patient and prepare for your first visit.",
             body="## Bring\n- Insurance card", effective_date=datetime.date(2026, 1, 1),
         )
         PolicyDocument.objects.create(
@@ -125,6 +128,9 @@ class DirectoryPageTests(TestCase):
         self.assertNotContains(listing, "Internal memo")
         detail = self.client.get(reverse("public:resource_detail", args=["new-patients"]))
         self.assertContains(detail, "<h3>Bring</h3>", html=True)
+        self.assertContains(detail, "Patient policies")
+        self.assertContains(detail, "How to become an Alderwick patient and prepare for your first visit.")
+        self.assertContains(detail, '<time datetime="2026-01-01">January 1, 2026</time>', html=True)
         self.assertContains(detail, "AI policy summary")
         self.assertContains(detail, "Generate AI summary PDF")
         self.assertEqual(self.client.get(reverse("public:resource_detail", args=["internal"])).status_code, 404)

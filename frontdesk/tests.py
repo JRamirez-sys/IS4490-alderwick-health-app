@@ -8,7 +8,7 @@ from django.utils import timezone
 from aiops.models import AIConfiguration
 from audit.models import AuditLog
 from clinic import gemini
-from clinic.models import Appointment, AppointmentRequest, Message, MessageThread, Patient, Problem
+from clinic.models import Appointment, AppointmentRequest, Message, MessageThread, Patient, PolicyDocument, Problem
 from clinic.operations_brief import operations_brief_session_key
 from clinic.services import available_slots
 from clinic.testing import (
@@ -64,16 +64,105 @@ class FrontDeskAccessTests(FrontDeskTestCase):
                 self.client.force_login(make_user(role))
                 self.assertEqual(self.client.get(reverse("frontdesk:dashboard")).status_code, 403)
                 self.assertEqual(self.client.get(reverse("frontdesk:operations_brief")).status_code, 403)
+                self.assertEqual(self.client.get(reverse("frontdesk:patient_documents")).status_code, 403)
+                self.assertEqual(
+                    self.client.get(
+                        reverse("frontdesk:download_patient_document", args=["new-patients"])
+                    ).status_code,
+                    403,
+                )
 
     def test_anonymous_redirected(self):
         self.client.logout()
         self.assertEqual(self.client.get(reverse("frontdesk:dashboard")).status_code, 302)
         self.assertEqual(self.client.get(reverse("frontdesk:operations_brief")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("frontdesk:patient_documents")).status_code, 302)
 
     def test_pages_render(self):
-        for name in ("dashboard", "operations_brief", "requests", "schedule", "messages", "patient_search"):
+        for name in (
+            "dashboard",
+            "operations_brief",
+            "requests",
+            "schedule",
+            "messages",
+            "patient_search",
+            "patient_documents",
+        ):
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"frontdesk:{name}")).status_code, 200)
+
+
+class PatientDocumentTests(FrontDeskTestCase):
+    def make_document(self, *, slug, title, is_public=True, body="Published policy text."):
+        return PolicyDocument.objects.create(
+            slug=slug,
+            title=title,
+            category=PolicyDocument.Category.PATIENT_POLICY,
+            summary=f"Summary for {title}.",
+            body=body,
+            effective_date=datetime.date(2026, 1, 15),
+            is_public=is_public,
+        )
+
+    def test_document_page_lists_only_published_patient_resources(self):
+        public_document = self.make_document(slug="new-patients", title="New Patient Policy")
+        self.make_document(
+            slug="staff-only",
+            title="Internal Staff Policy",
+            is_public=False,
+            body="Confidential internal content.",
+        )
+
+        response = self.client.get(reverse("frontdesk:patient_documents"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, public_document.title)
+        self.assertContains(response, "Download / print PDF")
+        self.assertContains(response, "currently published version")
+        self.assertContains(
+            response,
+            f'class="nav-item active" href="{reverse("frontdesk:patient_documents")}"',
+        )
+        self.assertNotContains(
+            response,
+            f'class="nav-item active" href="{reverse("frontdesk:patient_search")}"',
+        )
+        self.assertNotContains(response, "Internal Staff Policy")
+        self.assertNotContains(response, "Confidential internal content.")
+
+    def test_download_builds_pdf_from_published_policy(self):
+        document = self.make_document(
+            slug="privacy-notice",
+            title="Notice of Privacy Practices",
+            body="## Your rights\n- Get a copy of your health record.\n\nWe don't sell <script>your data</script>.",
+        )
+
+        response = self.client.get(
+            reverse("frontdesk:download_patient_document", args=[document.slug])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn('filename="alderwick-privacy-notice.pdf"', response["Content-Disposition"])
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+
+    def test_private_document_cannot_be_downloaded(self):
+        document = self.make_document(slug="staff-only", title="Internal Staff Policy", is_public=False)
+
+        response = self.client.get(
+            reverse("frontdesk:download_patient_document", args=[document.slug])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_download_endpoint_only_accepts_get(self):
+        document = self.make_document(slug="new-patients", title="New Patient Policy")
+
+        response = self.client.post(
+            reverse("frontdesk:download_patient_document", args=[document.slug])
+        )
+
+        self.assertEqual(response.status_code, 405)
 
 
 class DashboardTests(FrontDeskTestCase):

@@ -16,8 +16,13 @@ from clinic.models import Appointment, AppointmentRequest, Message, MessageThrea
 from clinic.services import reply_to_thread, start_thread
 
 from .forms import CancelAppointmentForm, NewMessageForm, PortalAppointmentRequestForm, ReplyForm
+from .health_lookup import lookup_health_topic, validate_health_lookup
 
 patient_required = role_required(User.Role.PATIENT)
+HEALTH_LOOKUP_RATE_KEY = "portal_health_lookup_requests"
+HEALTH_LOOKUP_RATE_WINDOW_SECONDS = 15 * 60
+HEALTH_LOOKUP_MAX_REQUESTS_PER_WINDOW = 5
+HEALTH_LOOKUP_MAX_REQUEST_BYTES = 1_000
 MAX_PAGE_TRANSLATION_SEGMENTS = 300
 MAX_PAGE_TRANSLATION_SEGMENT_LENGTH = 5000
 MAX_PAGE_TRANSLATION_CHARACTERS = 30000
@@ -99,6 +104,57 @@ def health_summary(request):
         "past_medications": patient.medications.filter(is_active=False),
     }
     return render(request, "portal/health_summary.html", context)
+
+
+@patient_required
+def health_lookup(request):
+    patient = current_patient(request)
+    return render(request, "portal/health_lookup.html", {"patient": patient})
+
+
+def _health_lookup_rate_limit_allows(request):
+    now = timezone.now().timestamp()
+    recent_requests = [
+        timestamp
+        for timestamp in request.session.get(HEALTH_LOOKUP_RATE_KEY, [])
+        if isinstance(timestamp, (int, float))
+        and 0 <= now - timestamp < HEALTH_LOOKUP_RATE_WINDOW_SECONDS
+    ]
+    if len(recent_requests) >= HEALTH_LOOKUP_MAX_REQUESTS_PER_WINDOW:
+        request.session[HEALTH_LOOKUP_RATE_KEY] = recent_requests
+        return False
+    recent_requests.append(now)
+    request.session[HEALTH_LOOKUP_RATE_KEY] = recent_requests
+    return True
+
+
+@patient_required
+@require_POST
+def health_lookup_search(request):
+    current_patient(request)
+    if len(request.body) > HEALTH_LOOKUP_MAX_REQUEST_BYTES:
+        return JsonResponse({"error": "This request is too long. Enter only a general health topic."}, status=413)
+
+    try:
+        payload = json.loads(request.body)
+        topic_type, topic = validate_health_lookup(payload)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+        return JsonResponse({"error": str(exc) or "The request is invalid. Please try again."}, status=400)
+
+    if not _health_lookup_rate_limit_allows(request):
+        return JsonResponse(
+            {"error": "You've reached the short-term health lookup limit. Please wait and try again."},
+            status=429,
+        )
+
+    try:
+        result = lookup_health_topic(topic_type, topic, request.user.role)
+    except gemini.GeminiError:
+        return JsonResponse(
+            {"error": "Health topic lookup is unavailable right now. Please try again later."},
+            status=503,
+        )
+    return JsonResponse(result)
 
 
 @patient_required

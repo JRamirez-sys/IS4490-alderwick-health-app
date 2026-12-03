@@ -1,0 +1,53 @@
+{% extends "portal/base.html" %}
+{% load static %}
+{% block title %}Health Topics | Alderwick Family Health{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Health topics</h1>
+    <p>Look up general information about a medicine, allergy, or health condition.</p>
+  </div>
+</div>
+<section class="card portal-health-lookup" aria-labelledby="health-lookup-title">
+  <div class="card-header">
+    <div>
+      <h2 id="health-lookup-title">What would you like to learn about?</h2>
+      <p class="muted">Answers are based on linked public health sources.</p>
+    </div>
+  </div>
+  <form id="health-lookup-form" class="assistant-form" data-endpoint="{% url 'portal:health_lookup_search' %}">
+    {% csrf_token %}
+    <p class="health-lookup-notice">
+      This is a general reference, not medical advice. Your search is sent to Google to find public sources.
+      Enter a topic name only—do not include symptoms, your name, or other personal health details.
+      This lookup does not use your health record.
+    </p>
+    <div class="health-lookup-fields">
+      <div class="field">
+        <label for="health-lookup-type">Topic type</label>
+        <select class="input" id="health-lookup-type" name="topic_type" required>
+          <option value="medicine">Medicine</option>
+          <option value="allergy">Allergy</option>
+          <option value="condition">Health condition</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="health-lookup-topic">Topic name</label>
+        <input class="input" id="health-lookup-topic" name="topic" type="text" maxlength="120" required
+          autocomplete="off" placeholder="For example, asthma or penicillin">
+      </div>
+    </div>
+    <div class="assistant-form-footer">
+      <span id="health-lookup-status" class="muted" role="status" aria-live="polite"></span>
+      <button id="health-lookup-submit" class="btn" type="submit">Search trusted sources</button>
+    </div>
+  </form>
+  <div id="health-lookup-result" class="health-lookup-result" role="region" aria-live="polite"
+    aria-label="Health topic lookup result" hidden></div>
+  <p class="health-lookup-help">
+    For advice about your own health or medicines, contact your care team or pharmacist.
+    If you think you may be having a medical emergency, call 911.
+  </p>
+</section>
+<script src="{% static 'js/health_lookup.js' %}?v=20261203-1" defer></script>
+{% endblock %}

@@ -3,12 +3,12 @@ import datetime
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import dateformat, timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -31,11 +31,13 @@ from clinic.models import (
     MessageThread,
     Office,
     Patient,
+    PolicyDocument,
     Provider,
 )
 from clinic.services import SlotUnavailable, book_appointment, parse_slot_value, reply_to_thread
 
 from .forms import CancelForm, DeclineForm, NewPatientDetailsForm, ReplyForm, StaffNotesForm
+from .policies import build_patient_policy_pdf
 from .scheduling import slot_picker_context
 
 front_office_required = role_required(User.Role.FRONT_OFFICE)
@@ -72,6 +74,24 @@ def dashboard(request):
         "recent_threads": threads.select_related("patient")[:6],
     }
     return render(request, "frontdesk/dashboard.html", context)
+
+
+@front_office_required
+def patient_documents(request):
+    documents = PolicyDocument.objects.filter(is_public=True).order_by("category", "display_order", "title")
+    groups = {}
+    for document in documents:
+        groups.setdefault(document.get_category_display(), []).append(document)
+    return render(request, "frontdesk/patient_documents.html", {"groups": groups.items()})
+
+
+@front_office_required
+@require_GET
+def download_patient_document(request, slug):
+    document = get_object_or_404(PolicyDocument, slug=slug, is_public=True)
+    response = HttpResponse(build_patient_policy_pdf(document), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="alderwick-{document.slug}.pdf"'
+    return response
 
 
 @front_office_required

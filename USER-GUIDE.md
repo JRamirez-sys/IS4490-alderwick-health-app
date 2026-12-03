@@ -67,6 +67,7 @@ Patients can only ever see their own records.
 - View each location's daily schedule and check patients in, mark no-shows, or cancel
 - Answer front-office patient messages
 - Look up patients and book appointments by phone
+- Use **Printable patient documents** in the left navigation to download and print complete copies of published patient resources, such as the Notice of Privacy Practices and New Patient Policy. PDFs show the source's effective date and contain no patient-specific information.
 - Use the **Employee assistant** to ask about published practice policies and procedures, get general medicine information, or draft a response for review
 - Use **Medicine lookup** in the left navigation for general medication information with links to public sources
 - Open **Operations brief** in the left navigation for a week-ahead appointment calendar, open requests, unread messages, recent policy/provider/insurance changes, and an AI-generated aggregate overview

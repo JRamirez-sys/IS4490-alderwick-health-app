@@ -374,6 +374,7 @@ def _generate_content(
     model=None,
     response_mime_type=None,
     max_output_tokens=None,
+    temperature=None,
     tools=None,
     operation="text_generation",
     actor_role="",
@@ -389,6 +390,8 @@ def _generate_content(
         config_values["response_mime_type"] = response_mime_type
     if max_output_tokens is not None:
         config_values["max_output_tokens"] = max_output_tokens
+    if temperature is not None:
+        config_values["temperature"] = temperature
     if tools is not None:
         config_values["tools"] = tools
     config = types.GenerateContentConfig(**config_values) if config_values else None
@@ -465,6 +468,7 @@ def generate_text(
     model=None,
     response_mime_type=None,
     max_output_tokens=None,
+    temperature=None,
     operation="text_generation",
     actor_role="",
     target_language="",
@@ -477,6 +481,7 @@ def generate_text(
         model=model,
         response_mime_type=response_mime_type,
         max_output_tokens=max_output_tokens,
+        temperature=temperature,
         operation=operation,
         actor_role=actor_role,
         target_language=target_language,
