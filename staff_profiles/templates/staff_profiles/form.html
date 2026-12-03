@@ -1,0 +1,2 @@
+{% extends "staff_profiles/base.html" %}
+{% block content %}<h1>{{ heading }}</h1><section class="card"><p>Prepare a change. Nothing is saved until you review and confirm it.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button class="btn btn-primary">Review change</button></form></section>{% endblock %}

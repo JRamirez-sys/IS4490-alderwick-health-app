@@ -19,6 +19,9 @@
   <h4>Reason for visit</h4><div class="note-text">{{ visit.chief_complaint }}</div>
   <h4>Assessment</h4><div class="note-text">{{ visit.assessment }}</div>
   <h4>Plan</h4><div class="note-text">{{ visit.plan }}</div>
+  {% for addendum in patient_addenda %}
+  <div class="alert alert-info"><strong>Visit addendum · {{ addendum.created_at|date:"M j, Y g:i A" }}</strong><div class="note-text">{{ addendum.patient_addendum }}</div></div>
+  {% endfor %}
   <p class="muted" style="margin-top:18px">Signed by {{ visit.provider.display_name }} on {{ visit.signed_at|date:"M j, Y" }}</p>
 </div></div>
 {% endblock %}

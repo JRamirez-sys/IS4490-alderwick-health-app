@@ -3,6 +3,7 @@
 import datetime
 from dataclasses import dataclass
 
+from django.apps import apps
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -91,17 +92,42 @@ def next_available_slot(provider, now=None, days=30, appointment_type=None):
     return slots[0] if slots else None
 
 
+def active_patients(queryset=None):
+    """Exclude administrative archives from active directories, not historical chart access."""
+    qs = Patient.objects.all() if queryset is None else queryset
+    if apps.is_installed("staff_profiles"):
+        qs = qs.filter(workspace_archive__isnull=True)
+    return qs
+
+
+def patient_is_archived(patient):
+    if not apps.is_installed("staff_profiles"):
+        return False
+    from staff_profiles.models import ArchivedPatient
+    return ArchivedPatient.objects.filter(patient_id=patient.pk).exists()
+
+
 def book_appointment(*, patient, provider, office, appointment_type, start, created_by=None, reason="", now=None):
     """Create an appointment if the slot is still open. Raises ``SlotUnavailable`` otherwise."""
     now = now or timezone.now()
     end = start + datetime.timedelta(minutes=appointment_type.duration_minutes)
     local_day = timezone.localtime(start).date()
     with transaction.atomic():
+        # Shared booking callers, including the original staff workspace, must
+        # serialize against patient archival and provider suspension.
+        patient = Patient.objects.select_for_update().get(pk=patient.pk)
+        provider = Provider.objects.select_for_update().get(pk=provider.pk)
+        if patient_is_archived(patient):
+            raise SlotUnavailable("This patient is archived. Restore the record before booking.")
+        if not provider.is_active:
+            raise SlotUnavailable("This provider is inactive.")
         open_slots = available_slots(
             provider, local_day, days=1, appointment_type=appointment_type, office=office, now=now
         )
         if not any(slot.start == start for slot in open_slots):
             raise SlotUnavailable("That time is no longer available. Please choose another slot.")
+        if Appointment.objects.filter(patient=patient, status__in=Appointment.BLOCKING_STATUSES, start__lt=end, end__gt=start).exists():
+            raise SlotUnavailable("The patient already has an overlapping appointment.")
         return Appointment.objects.create(
             patient=patient,
             provider=provider,

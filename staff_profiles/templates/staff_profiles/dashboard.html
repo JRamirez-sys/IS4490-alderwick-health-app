@@ -1,0 +1,21 @@
+{% extends "staff_profiles/base.html" %}
+{% block content %}
+<div class="page-header"><div><p class="workspace-kicker">Profile management</p><h1>{% if role == 'admin' %}Superadmin{% elif role == 'doctor' %}Doctor{% elif role == 'front_office' %}Front desk{% else %}AI engineer{% endif %} workspace</h1><p>Staff profile system · Synthetic data only</p></div>{% if role != 'ai_engineer' and role != 'front_office' %}<a class="btn" href="{% url 'staff_profiles:prepare_new' 'patient.create' %}">Create patient</a>{% endif %}</div>
+{% if metrics %}
+<section aria-labelledby="workspace-overview">
+  <div class="page-header"><div><h2 id="workspace-overview">Platform overview</h2><p>Current system and seven-day activity metrics.</p></div></div>
+  <dl class="workspace-metrics">{% for name,value in metrics.items %}<div{% if name == 'AI status counts' %} class="metric-detail"{% endif %}><dt>{{ name }}</dt><dd>{% if name == 'AI status counts' %}{% for status,count in value.items %}<div>{{ status|capfirst }}: {{ count }}</div>{% empty %}No activity{% endfor %}{% else %}{{ value }}{% endif %}</dd></div>{% endfor %}</dl>
+</section>
+{% endif %}
+{% if role != 'ai_engineer' %}
+<section class="card workspace-section" aria-labelledby="patient-directory">
+  <div class="card-header"><h2 id="patient-directory">Patient directory</h2></div>
+  <form class="workspace-search" method="get"><div class="field"><label for="query">Name or MRN</label><input class="input" id="query" name="q" value="{{ query }}" placeholder="Search patient records"></div><button class="btn btn-secondary" type="submit">Search</button></form>
+  <div class="table-wrap"><table class="table"><thead><tr><th scope="col">Patient</th><th scope="col">Date of birth</th><th scope="col">Open</th></tr></thead><tbody>{% for p in patients %}<tr><td><strong>{{ p.display_name }}</strong></td><td>{{ p.date_of_birth }}</td><td><a href="{% url 'staff_profiles:patient' p.pk %}">View profile</a></td></tr>{% empty %}<tr><td colspan="3" class="empty">No matching patients.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+<section class="card workspace-section" aria-labelledby="upcoming-appointments">
+  <div class="card-header"><h2 id="upcoming-appointments">Upcoming appointments</h2><a href="{% url 'staff_profiles:availability' %}">Find availability</a></div>
+  <div class="table-wrap"><table class="table"><thead><tr><th scope="col">When</th><th scope="col">Patient</th><th scope="col">Provider</th><th scope="col">Status</th></tr></thead><tbody>{% for a in appointments %}<tr><td>{{ a.start }}</td><td><a href="{% url 'staff_profiles:patient' a.patient_id %}">{{ a.patient.display_name }}</a></td><td>{{ a.provider.display_name }}</td><td>{{ a.get_status_display }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No upcoming appointments.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% endblock %}

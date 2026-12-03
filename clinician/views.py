@@ -23,7 +23,7 @@ from clinic.operations_brief import (
     prioritize_operations_tasks,
 )
 from clinic.models import Appointment, LabResult, Message, MessageThread, Patient, Provider, Visit
-from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
+from clinic.services import active_patients, patients_for_provider, provider_can_view_patient, reply_to_thread
 
 from .documents import build_absence_note_pdf, build_medication_template_pdf, generate_absence_note_draft
 from .forms import AbsenceDocumentForm, MedicationTemplateForm, ReplyForm, VisitNoteForm
@@ -230,7 +230,7 @@ def dashboard(request):
     inbox = MessageThread.objects.filter(
         queue=MessageThread.Queue.CLINICAL, assigned_provider=provider, status=MessageThread.Status.OPEN
     ).select_related("patient")
-    my_patients = patients_for_provider(provider)
+    my_patients = active_patients(patients_for_provider(provider))
     abnormal_labs = (
         LabResult.objects.filter(
             patient__in=my_patients,
@@ -298,7 +298,7 @@ def schedule(request):
 @doctor_required
 def patient_list(request):
     provider = current_provider(request)
-    patients = patients_for_provider(provider).select_related("primary_provider", "insurance_plan")
+    patients = active_patients(patients_for_provider(provider)).select_related("primary_provider", "insurance_plan")
     query = request.GET.get("q", "").strip()
     if query:
         patients = patients.filter(

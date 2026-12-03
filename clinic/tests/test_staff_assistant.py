@@ -1,6 +1,7 @@
 import json
 from unittest import mock
 
+from django.apps import apps
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,11 @@ class StaffPolicyAssistantTests(TestCase):
         front_office_response = self.client.get(reverse("clinic:staff_assistant"))
         self.assertEqual(front_office_response.status_code, 200)
         self.assertContains(front_office_response, "Employee assistant")
-        self.assertNotContains(front_office_response, 'data-assistant-mode')
+        if apps.is_installed("staff_profiles"):
+            self.assertContains(front_office_response, 'data-assistant-mode')
+            self.assertContains(front_office_response, 'Patient records (private)')
+        else:
+            self.assertNotContains(front_office_response, 'data-assistant-mode')
         self.assertContains(front_office_response, "policies and procedures")
         self.assertLess(
             front_office_response.content.index(b'Employee assistant</span><span class="ai-badge">AI</span></a>'),
@@ -53,7 +58,11 @@ class StaffPolicyAssistantTests(TestCase):
         doctor_response = self.client.get(reverse("clinic:staff_assistant"))
         self.assertEqual(doctor_response.status_code, 200)
         self.assertContains(doctor_response, "Employee assistant")
-        self.assertNotContains(doctor_response, 'data-assistant-mode')
+        if apps.is_installed("staff_profiles"):
+            self.assertContains(doctor_response, 'data-assistant-mode')
+            self.assertContains(doctor_response, 'Patient records (private)')
+        else:
+            self.assertNotContains(doctor_response, 'data-assistant-mode')
 
     def test_front_office_dashboard_links_to_assistant_page(self):
         self.client.force_login(make_user(User.Role.FRONT_OFFICE))

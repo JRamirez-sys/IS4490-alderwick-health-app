@@ -49,6 +49,26 @@ class MedicineLookupTests(TestCase):
             ],
         )
 
+    def agent_responses(self, medicine="metformin"):
+        """Stub only model I/O; exercise the actual function agent and grounded lookup."""
+        call = types.FunctionCall(name="medicine_lookup_tool", args={"medicine": medicine}, id="lookup-call")
+        initial = SimpleNamespace(text="", candidates=[
+            SimpleNamespace(content=SimpleNamespace(parts=[types.Part(function_call=call)])),
+        ])
+        return [initial, SimpleNamespace(text="Ungrounded model paraphrase.", candidates=[])]
+
+    def test_search_fails_closed_if_agent_does_not_call_tool(self):
+        self.client.force_login(self.doctor)
+        with (
+            mock.patch("clinic.gemini._generate_content", return_value=SimpleNamespace(text="Unsupported medical answer.", candidates=[])) as agent,
+            mock.patch("clinic.medicine_lookup.gemini.generate_with_google_search") as generate,
+        ):
+            response = self.post_lookup()
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("Unsupported medical answer.", response.content.decode())
+        agent.assert_called_once()
+        generate.assert_not_called()
+
     def test_front_office_and_doctor_can_open_lookup(self):
         for user in (self.front_office, self.doctor):
             with self.subTest(role=user.role):
@@ -80,9 +100,9 @@ class MedicineLookupTests(TestCase):
             "clinic.medicine_lookup.gemini.generate_with_google_search",
             return_value=generated,
         ) as generate, mock.patch(
-            "clinic.medicine_lookup.gemini.run_function_agent",
-            side_effect=self.run_lookup_tool,
-        ):
+            "clinic.gemini._generate_content",
+            side_effect=self.agent_responses(),
+        ) as agent:
             response = self.post_lookup()
 
         self.assertEqual(response.status_code, 200)
@@ -99,6 +119,8 @@ class MedicineLookupTests(TestCase):
                 "image": None,
             },
         )
+        self.assertEqual(agent.call_count, 2)
+        generate.assert_called_once()
         self.assertEqual(json.loads(generate.call_args.args[0]), {"medicine": "metformin"})
         self.assertIn("Do not provide patient-specific advice", generate.call_args.kwargs["system_instruction"])
         self.assertEqual(generate.call_args.kwargs["operation"], "medicine_lookup")
@@ -110,11 +132,13 @@ class MedicineLookupTests(TestCase):
         with mock.patch(
             "clinic.medicine_lookup.gemini.generate_with_google_search",
             return_value=generated,
-        ), mock.patch(
-            "clinic.medicine_lookup.gemini.run_function_agent",
-            side_effect=self.run_lookup_tool,
-        ):
+        ) as generate, mock.patch(
+            "clinic.gemini._generate_content",
+            side_effect=self.agent_responses(),
+        ) as agent:
             response = self.post_lookup()
+        generate.assert_called_once()
+        self.assertEqual(agent.call_count, 1)
 
         self.assertEqual(response.status_code, 503)
         self.assertEqual(
@@ -134,15 +158,16 @@ class MedicineLookupTests(TestCase):
         with (
             mock.patch("clinic.medicine_lookup.gemini.generate_with_google_search", return_value=generated),
             mock.patch(
-                "clinic.medicine_lookup.gemini.run_function_agent",
-                side_effect=self.run_lookup_tool,
-            ),
+                "clinic.gemini._generate_content",
+                side_effect=self.agent_responses(),
+            ) as agent,
             mock.patch("clinic.web_grounding.build_opener", return_value=opener),
         ):
             response = self.post_lookup()
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["sources"][0]["url"], trusted_url)
+        self.assertEqual(agent.call_count, 2)
         request = opener.open.call_args.args[0]
         self.assertEqual(request.get_method(), "HEAD")
         self.assertEqual(opener.open.call_args.kwargs["timeout"], 3)
