@@ -9,7 +9,7 @@ from django.utils import timezone
 from aiops.models import AIOperation
 from audit.models import AuditLog
 from clinic import gemini
-from clinic.models import Appointment, LabResult, Message, MessageThread, Visit
+from clinic.models import Allergy, Appointment, LabResult, Message, MessageThread, Visit
 from clinic.operations_brief import operations_brief_session_key
 from clinic.testing import (
     local_dt,
@@ -286,6 +286,59 @@ class ChartAccessTests(ClinicianTestCase):
         event = AuditLog.objects.get(action=AuditLog.Action.VIEW_CHART)
         self.assertEqual(event.patient, self.patient)
         self.assertEqual(event.user, self.provider.user)
+
+    def test_doctor_can_record_allergy_and_chart_displays_it(self):
+        response = self.client.post(
+            reverse("clinician:chart", args=[self.patient.pk]),
+            {"substance": "Peanuts", "reaction": "Hives", "severity": Allergy.Severity.SEVERE},
+        )
+
+        self.assertRedirects(response, reverse("clinician:chart", args=[self.patient.pk]))
+        allergy = Allergy.objects.get(patient=self.patient, substance="Peanuts")
+        self.assertEqual(allergy.reaction, "Hives")
+        self.assertEqual(allergy.severity, Allergy.Severity.SEVERE)
+        event = AuditLog.objects.get(action=AuditLog.Action.RECORD_ALLERGY)
+        self.assertEqual(event.patient, self.patient)
+        self.assertEqual(event.user, self.provider.user)
+        self.assertEqual(event.object_type, "Allergy")
+
+        chart = self.client.get(reverse("clinician:chart", args=[self.patient.pk]))
+        self.assertContains(chart, "Peanuts")
+
+    def test_doctor_cannot_record_allergy_for_patient_outside_care_relationship(self):
+        response = self.client.post(
+            reverse("clinician:chart", args=[self.stranger.pk]),
+            {"substance": "Peanuts"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Allergy.objects.filter(patient=self.stranger).exists())
+        self.assertTrue(
+            AuditLog.objects.filter(action=AuditLog.Action.ACCESS_DENIED, patient=self.stranger).exists()
+        )
+
+    def test_front_office_cannot_record_patient_allergy(self):
+        self.client.force_login(make_user("front_office"))
+
+        response = self.client.post(
+            reverse("clinician:chart", args=[self.patient.pk]),
+            {"substance": "Peanuts"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Allergy.objects.filter(patient=self.patient).exists())
+
+    def test_duplicate_allergy_is_rejected(self):
+        Allergy.objects.create(patient=self.patient, substance="Peanuts")
+
+        response = self.client.post(
+            reverse("clinician:chart", args=[self.patient.pk]),
+            {"substance": "peanuts"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "This allergy is already recorded.", status_code=400)
+        self.assertEqual(self.patient.allergies.count(), 1)
 
     def test_chart_outside_care_relationship_is_denied_and_audited(self):
         response = self.client.get(reverse("clinician:chart", args=[self.stranger.pk]))

@@ -22,11 +22,11 @@ from clinic.operations_brief import (
     operations_brief_session_key,
     prioritize_operations_tasks,
 )
-from clinic.models import Appointment, LabResult, Message, MessageThread, Patient, Provider, Visit
+from clinic.models import Allergy, Appointment, LabResult, Message, MessageThread, Patient, Provider, Visit
 from clinic.services import patients_for_provider, provider_can_view_patient, reply_to_thread
 
 from .documents import build_absence_note_pdf, build_medication_template_pdf, generate_absence_note_draft
-from .forms import AbsenceDocumentForm, MedicationTemplateForm, ReplyForm, VisitNoteForm
+from .forms import AllergyForm, AbsenceDocumentForm, MedicationTemplateForm, ReplyForm, VisitNoteForm
 
 doctor_required = role_required(User.Role.DOCTOR)
 DOCUMENT_DRAFT_RATE_KEY = "clinician_absence_note_drafts"
@@ -310,12 +310,25 @@ def patient_list(request):
 
 
 @doctor_required
+@require_http_methods(["GET", "POST"])
 def chart(request, pk):
     provider = current_provider(request)
     patient = get_object_or_404(
         Patient.objects.select_related("primary_provider", "primary_office", "insurance_plan"), pk=pk
     )
     _require_chart_access(request, provider, patient)
+    if request.method == "POST":
+        allergy_form = AllergyForm(request.POST, patient=patient)
+        if allergy_form.is_valid():
+            allergy = allergy_form.save(commit=False)
+            allergy.patient = patient
+            allergy.save()
+            log_event(request, AuditLog.Action.RECORD_ALLERGY, patient=patient, target=allergy)
+            messages.success(request, "Allergy recorded.")
+            return redirect("clinician:chart", pk=patient.pk)
+    else:
+        allergy_form = AllergyForm(patient=patient)
+
     log_event(request, AuditLog.Action.VIEW_CHART, patient=patient, target=patient)
     now = timezone.now()
     labs = patient.lab_results.select_related("ordered_by")[:30]
@@ -323,6 +336,7 @@ def chart(request, pk):
         "provider": provider,
         "patient": patient,
         "allergies": patient.allergies.all(),
+        "allergy_form": allergy_form,
         "problems": patient.problems.all(),
         "medications": patient.medications.select_related("prescriber"),
         "visits": patient.visits.select_related("provider", "office")[:20],
@@ -334,7 +348,7 @@ def chart(request, pk):
         "threads": patient.message_threads.filter(queue=MessageThread.Queue.CLINICAL)[:5],
         "latest_vitals": patient.visits.exclude(blood_pressure="").first(),
     }
-    return render(request, "clinician/chart.html", context)
+    return render(request, "clinician/chart.html", context, status=400 if request.method == "POST" else 200)
 
 
 @doctor_required

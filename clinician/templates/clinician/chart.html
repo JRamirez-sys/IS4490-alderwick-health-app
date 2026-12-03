@@ -39,7 +39,22 @@
     <div class="card"><div class="card-header"><h3>Medications</h3></div>
       <ul class="list">{% for m in medications %}<li {% if not m.is_active %}style="opacity:.6"{% endif %}><div><div class="title">{{ m.name }} {{ m.dose }}</div><div class="sub">{{ m.frequency }}{% if m.prescriber %} &middot; {{ m.prescriber.short_name }}{% endif %}</div></div>{% if not m.is_active %}<span class="badge badge-muted">Stopped</span>{% endif %}</li>{% empty %}<li class="empty">No medications.</li>{% endfor %}</ul></div>
     <div class="card"><div class="card-header"><h3>Allergies</h3></div>
-      <ul class="list">{% for a in allergies %}<li><div><div class="title">{{ a.substance }}</div><div class="sub">{{ a.reaction }}</div></div>{% status_badge a.severity a.get_severity_display %}</li>{% empty %}<li class="empty">NKDA</li>{% endfor %}</ul></div>
+      <ul class="list">{% for a in allergies %}<li><div><div class="title">{{ a.substance }}</div><div class="sub">{{ a.reaction }}</div></div>{% status_badge a.severity a.get_severity_display %}</li>{% empty %}<li class="empty">NKDA</li>{% endfor %}</ul>
+      <div class="card-body">
+        <form method="post" action="{% url 'clinician:chart' patient.pk %}">
+          {% csrf_token %}
+          {% for field in allergy_form %}
+          <div class="field">
+            {{ field.label_tag }}
+            {{ field }}
+            {% for error in field.errors %}<div class="error">{{ error }}</div>{% endfor %}
+          </div>
+          {% endfor %}
+          {% for error in allergy_form.non_field_errors %}<div class="error">{{ error }}</div>{% endfor %}
+          <button class="btn btn-secondary" type="submit">Record allergy</button>
+        </form>
+      </div>
+    </div>
     <div class="card"><div class="card-header"><h3>Upcoming</h3></div>
       <ul class="list">{% for a in upcoming %}<li><div><div class="title">{{ a.start|date:"M j, g:i A" }}</div><div class="sub">{{ a.provider.short_name }} &middot; {{ a.office.name|cut:"Alderwick " }}</div></div></li>{% empty %}<li class="empty">Nothing scheduled.</li>{% endfor %}</ul></div>
     <div class="card"><div class="card-body">

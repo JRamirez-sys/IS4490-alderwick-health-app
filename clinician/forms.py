@@ -1,7 +1,7 @@
 from django import forms
 
 from clinic.forms import DateInput, StyledFormMixin
-from clinic.models import Visit
+from clinic.models import Allergy, Visit
 
 
 class AbsenceDocumentForm(StyledFormMixin, forms.Form):
@@ -43,6 +43,27 @@ class MedicationTemplateForm(StyledFormMixin, forms.Form):
     quantity = forms.CharField(max_length=60, label="Quantity")
     refills = forms.IntegerField(min_value=0, max_value=99, initial=0, label="Refills")
     pharmacy = forms.CharField(max_length=160, required=False, label="Pharmacy (optional)")
+
+
+class AllergyForm(StyledFormMixin, forms.ModelForm):
+    class Meta:
+        model = Allergy
+        fields = ["substance", "reaction", "severity"]
+        labels = {
+            "substance": "Allergen",
+            "reaction": "Reaction (optional)",
+            "severity": "Severity",
+        }
+
+    def __init__(self, *args, patient, **kwargs):
+        self.patient = patient
+        super().__init__(*args, **kwargs)
+
+    def clean_substance(self):
+        substance = self.cleaned_data["substance"].strip()
+        if self.patient.allergies.filter(substance__iexact=substance).exists():
+            raise forms.ValidationError("This allergy is already recorded.")
+        return substance
 
 
 class VisitNoteForm(StyledFormMixin, forms.ModelForm):

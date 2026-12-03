@@ -141,6 +141,7 @@ Access is enforced in server code, not only in the interface.
 | Each workspace is limited to one role | `accounts.decorators.role_required` on every view (wrong role returns 403 and records an `access_denied` audit event) |
 | Patients see only their own records, appointments, and messages | Portal views always query through `request.user.patient` |
 | Doctors open charts only for patients they have a care relationship with | `clinic.services.provider_can_view_patient` (primary provider, or any appointment or visit with that provider) |
+| Doctors record allergies only in charts they are authorized to open | `clinician.views.chart`; allergy saves are audited |
 | Doctors edit only their own unsigned notes; signed notes are locked | `clinician.views.edit_note` and `Visit.sign()` |
 | Front office sees demographics, insurance, and appointments, not clinical records | Front-office templates and views never load problems, medications, labs, or notes |
 | Clinical messages go to the patient's primary provider; administrative ones go to the front office | `MessageThread.route()` |
@@ -164,7 +165,7 @@ The application has two kinds of logs.
 
 **2. Audit log** (`logs/audit.log` and the `audit.AuditLog` table)
 
-The audit log records who did what to which patient's data: sign-ins, failed sign-ins, denied access, chart views, scheduling, cancellations, messages, and note signing. Record an event with:
+The audit log records who did what to which patient's data: sign-ins, failed sign-ins, denied access, chart views, allergy entries, scheduling, cancellations, messages, and note signing. Record an event with:
 
 ```python
 from audit.models import AuditLog

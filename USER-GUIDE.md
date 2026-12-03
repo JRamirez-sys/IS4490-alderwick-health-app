@@ -78,6 +78,7 @@ Front-office staff see demographics, insurance, and appointments, but **not** cl
 
 - See today's schedule, unsigned notes, patient messages, and recent abnormal results
 - Open the charts of patients they have a care relationship with (primary care patients, and anyone they have seen or scheduled)
+- Record an allergy from the patient chart with its reaction and severity; entries are audited and duplicate allergen names are rejected
 - Write, save, and sign visit notes. Signing locks the note and releases the after-visit summary to the patient portal.
 - Answer clinical messages assigned to them
 - Use the **Employee assistant** to ask about published practice policies and procedures, get general medicine information, or draft a response for review
