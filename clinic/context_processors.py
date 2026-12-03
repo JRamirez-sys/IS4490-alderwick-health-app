@@ -10,3 +10,14 @@ PRACTICE = {
 
 def practice(request):
     return {"practice": PRACTICE, "debug_banner": settings.DEBUG}
+
+
+def ai_translation(request):
+    resolver_match = getattr(request, "resolver_match", None)
+    if not resolver_match or resolver_match.app_name not in {"portal", "frontdesk", "clinician"}:
+        return {}
+
+    from aiops.models import AIConfiguration
+
+    enabled = AIConfiguration.objects.filter(pk=1).values_list("translation_enabled", flat=True).first()
+    return {"ai_translation_enabled": enabled if enabled is not None else True}

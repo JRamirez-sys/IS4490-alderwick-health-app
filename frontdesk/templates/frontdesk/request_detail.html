@@ -23,10 +23,12 @@
         <small>Review translations for accuracy. The submitted request remains unchanged.</small>
       </div>
       {% endif %}
-      <form method="post" action="{% url 'frontdesk:translate_request' req.pk %}" class="form-actions">
-        {% csrf_token %}
-        <button class="btn btn-secondary btn-sm" type="submit">Translate with AI</button>
-      </form>
+      {% if ai_translation_enabled %}
+        <form method="post" action="{% url 'frontdesk:translate_request' req.pk %}" class="form-actions">
+          {% csrf_token %}
+          <button class="btn btn-secondary btn-sm" type="submit">Translate with AI</button>
+        </form>
+      {% endif %}
     </div></div>
 
     {% if req.status == 'scheduled' and req.appointment %}

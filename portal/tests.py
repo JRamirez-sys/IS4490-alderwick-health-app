@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from aiops.models import AIConfiguration
 from audit.models import AuditLog
 from clinic import gemini
 from clinic.models import Allergy, Appointment, AppointmentRequest, LabResult, Message, MessageThread, Visit
@@ -56,7 +57,19 @@ class PortalAccessTests(PortalTestCase):
             with self.subTest(page=name):
                 response = self.client.get(reverse(f"portal:{name}"))
                 self.assertEqual(response.status_code, 200)
-                self.assertContains(response, "Translate with AI")
+                self.assertNotContains(response, 'id="portal-page-translate-button"')
+                self.assertNotContains(response, "portal-translation.js")
+
+    def test_every_page_shows_translation_control_for_non_english_preference(self):
+        self.patient.preferred_language = "Spanish"
+        self.patient.save(update_fields=["preferred_language"])
+
+        for name in ("dashboard", "appointments", "request_appointment", "health_summary", "lab_results", "visits",
+                     "messages", "new_message", "profile"):
+            with self.subTest(page=name):
+                response = self.client.get(reverse(f"portal:{name}"))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, 'id="portal-page-translate-button"')
                 self.assertContains(response, "portal-translation.js")
 
 
@@ -281,6 +294,37 @@ class PortalMessagingTests(PortalTestCase):
             AuditLog.objects.filter(action=AuditLog.Action.TRANSLATE_MESSAGE, patient=self.patient).count(),
             2,
         )
+
+    def test_english_preference_hides_patient_translation_controls(self):
+        thread = make_thread(patient=self.patient, category="clinical")
+        Message.objects.create(
+            thread=thread,
+            sender_name=self.provider.display_name,
+            from_patient=False,
+            body="Please call us about your test result.",
+        )
+
+        response = self.client.get(reverse("portal:thread", args=[thread.pk]))
+
+        self.assertNotContains(response, "Translate with AI")
+
+    def test_disabled_ai_translation_hides_patient_translation_controls(self):
+        self.patient.preferred_language = "Spanish"
+        self.patient.save(update_fields=["preferred_language"])
+        AIConfiguration.objects.create(translation_enabled=False)
+        thread = make_thread(patient=self.patient, category="clinical")
+        Message.objects.create(
+            thread=thread,
+            sender_name=self.provider.display_name,
+            from_patient=False,
+            body="Please call us about your test result.",
+        )
+
+        page = self.client.get(reverse("portal:dashboard"))
+        thread_page = self.client.get(reverse("portal:thread", args=[thread.pk]))
+
+        self.assertNotContains(page, 'id="portal-page-translate-button"')
+        self.assertNotContains(thread_page, "Translate with AI")
 
     def test_patient_cannot_translate_another_patients_message(self):
         thread = make_thread(patient=self.other)

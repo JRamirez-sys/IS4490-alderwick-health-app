@@ -67,6 +67,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "clinic.context_processors.practice",
+                "clinic.context_processors.ai_translation",
             ],
             "builtins": ["clinic.templatetags.clinic_tags"],
         },

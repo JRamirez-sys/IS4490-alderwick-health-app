@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from aiops.models import AIConfiguration
 from audit.models import AuditLog
 from clinic import gemini
 from clinic.models import Appointment, AppointmentRequest, Message, MessageThread, Patient, Problem
@@ -243,6 +244,15 @@ class RequestQueueTests(FrontDeskTestCase):
         )
         self.assertTrue(response.context["slots_by_day"])
         self.assertTrue(response.context["insurance_warning"])
+        self.assertContains(response, "Translate with AI")
+
+    def test_request_translation_button_hidden_when_ai_translation_disabled(self):
+        req = self.new_request()
+        AIConfiguration.objects.create(translation_enabled=False)
+
+        response = self.client.get(reverse("frontdesk:request_detail", args=[req.pk]))
+
+        self.assertNotContains(response, "Translate with AI")
 
     def test_detail_suggests_matching_existing_patient(self):
         req = self.new_request(first_name="Mike", last_name="anderson", date_of_birth=self.patient.date_of_birth)

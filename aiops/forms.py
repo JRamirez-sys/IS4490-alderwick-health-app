@@ -10,7 +10,10 @@ class AIConfigurationDraftForm(forms.Form):
     translation_enabled = forms.BooleanField(
         required=False,
         label="Enable AI translation",
-        help_text="When disabled and published, staff and patients cannot request translations.",
+        help_text=(
+            "When disabled and published, patient translation buttons are hidden and staff and patients "
+            "cannot request translations."
+        ),
     )
     selected_model = forms.ChoiceField(label="Gemini model")
     target_languages = forms.MultipleChoiceField(

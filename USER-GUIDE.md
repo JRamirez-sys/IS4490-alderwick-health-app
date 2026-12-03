@@ -45,9 +45,9 @@ Every account of the same type shares one password.
 - See upcoming and past appointments, and cancel online up to 24 hours before a visit
 - Request appointments
 - View their own health summary (allergies, conditions, medications), test results, and signed visit notes
-- Send and reply to secure messages. Scheduling, billing, and records messages go to the front office. Prescription, test result, and medical questions go to the patient's primary care provider. Translate any message in a conversation into the preferred language on your profile.
+- Send and reply to secure messages. Scheduling, billing, and records messages go to the front office. Prescription, test result, and medical questions go to the patient's primary care provider. When your profile has a non-English preferred language, translate messages in a conversation into that language.
 - AI translations may contain errors. Contact your care team if you have questions about medical instructions.
-- Use **Translate with AI** in the patient portal navigation to translate the currently open page, including its labels and patient-specific content, into your preferred language. Translation remains on while you move between portal tabs in the same browser tab; tap **Translate with AI** again to restore the current page and turn translation off. Translated text is not saved.
+- When your profile has a non-English preferred language and AI translation is enabled, use **Translate with AI** in the patient portal navigation to translate the currently open page, including its labels and patient-specific content, into that language. Translation remains on while you move between portal tabs in the same browser tab; tap **Translate with AI** again to restore the current page and turn translation off. Translated text is not saved.
 
 Patients can only ever see their own records.
 
@@ -104,7 +104,7 @@ Doctors cannot open charts of patients outside their care relationships. Every a
 
 - Review the AI agent inventory and its tool access in the AI operations dashboard, including what each tool does and the data boundaries for each agent.
 - Review last-30-day call totals, success rates, failures, average durations, and last-used time by agent, plus aggregate clinician allergy-check usage. Patient identities, medicine names, allergy details, prompts, and replies are not included in these dashboard analytics.
-- Configure AI translation by saving a draft and explicitly publishing it. Engineers can enable or disable translation, select an environment-approved Gemini model, choose available languages, and set supplemental style or terminology guidance.
+- Configure AI translation by saving a draft and explicitly publishing it. Disabling and publishing hides **Translate with AI** buttons throughout patient and staff workspaces and blocks translation requests until re-enabled. Engineers can also select an environment-approved Gemini model, choose available languages, and set supplemental style or terminology guidance.
 - Core translation safeguards are fixed in code and cannot be changed through the dashboard. Supplemental guidance should contain no patient data.
 - The dashboard deliberately excludes prompts, translations, patient names, and record identifiers.
 

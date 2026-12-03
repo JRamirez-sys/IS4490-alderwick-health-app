@@ -26,7 +26,7 @@ The patient portal includes an AI page-translation control that translates the v
 2. Start the server:
 
    ```bash
-   
+   python manage.py runserver 0.0.0.0:8000
    
    ```
 
