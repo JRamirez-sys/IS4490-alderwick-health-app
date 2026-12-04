@@ -1,0 +1,138 @@
+/* Alderwick scenic design system: visual layer only. All values and actions come from the existing application. */
+:root {
+ --brand:#c9002e; --brand-dark:#a60026; --brand-light:#fff0f3;
+ --navy:#171d36; --accent:#c9002e; --accent-light:#fff0f3;
+ --ink:#22273c; --muted:#596278; --line:#dfe3ed; --surface:#fff; --page:#f7f8fc;
+ --success:#166b40; --success-light:#e6f6ed; --warning:#85520b; --warning-light:#fff4d9;
+ --danger:#b22032; --danger-light:#fff0f2; --info:#2452b6; --info-light:#eaf1ff;
+ --ai:#6730c9; --ai-dark:#5125a4; --ai-light:#f2ecff; --link:#244cba;
+ --radius:14px; --shadow:0 1px 3px #2029500a,0 5px 18px #20295008;
+}
+body {background:var(--page);color:var(--ink);font-size:15px}
+body:not(.staff) {background:var(--page)}
+a {color:var(--link)}
+a:hover {color:#17358d}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible {outline:3px solid #6544ca;outline-offset:3px}
+h1,h2,h3,h4 {color:var(--navy)}
+h1 {font-size:clamp(1.65rem,2.5vw,2.25rem);line-height:1.2}
+.card {border-color:var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card-header {background:#fff;border-radius:var(--radius) var(--radius) 0 0}
+.card-footer {background:#f9f9fd}
+.btn {background:var(--brand);color:#fff;border-radius:9px;min-height:42px}
+.btn:hover,.btn-accent:hover {background:var(--brand-dark);color:#fff}
+.btn-secondary {background:white;color:var(--link);border-color:#cfd6e6}
+.btn-secondary:hover {background:#eef2ff;color:#17358d}
+.btn-danger {background:white;color:var(--danger);border-color:#edc8d1}
+.btn-danger:hover {background:var(--danger-light);color:var(--danger)}
+.btn-link {background:none;color:var(--link);min-height:0}
+.btn-link:hover {background:none;color:#17358d}
+.btn-sm {min-height:34px}
+.input:focus {outline:2px solid #6544ca;border-color:#6544ca}
+input[type=checkbox],input[type=radio] {accent-color:var(--ai)}
+.table th {background:#f2f4fa}
+.table td {border-color:#eceef4}
+.table tbody tr:hover td {background:#f7f8ff}
+.stat {border-top:3px solid #4269d5}
+.stat-accent {border-top-color:var(--brand)}
+.stat-warn {border-top-color:#b87615}
+.workspace-metrics>div {border-top:3px solid #4269d5}
+.workspace-metrics>div:nth-child(3n+2) {border-top-color:var(--ai)}
+.workspace-metrics>div:nth-child(3n) {border-top-color:var(--brand)}
+.utility-bar {background:#202641;color:#fff}
+.site-header {background:white;box-shadow:0 2px 8px #18224708}
+.brand {color:var(--navy)}
+.main-nav a:hover,.main-nav a.active {background:var(--brand-light);color:var(--brand-dark)}
+.subnav {background:#fff}
+.subnav a.active {background:#f8f5ff;color:var(--ai-dark);border-bottom-color:var(--ai)}
+.hero {background:linear-gradient(115deg,#242b55 0%,#343878 52%,#60329b 100%);padding-block:62px 72px}
+.hero p {color:#f0efff}
+.hero h1 {color:white}
+.hero-concierge .btn {background:var(--ai)}
+.hero-concierge .btn:hover {background:var(--ai-dark)}
+.site-footer {background:#f5f1fb url("../img/alderwick-red-rock.svg") center bottom / 100% auto no-repeat;color:var(--muted);padding-bottom:clamp(118px,15vw,220px);border-top:1px solid var(--line)}
+.site-footer h4 {color:var(--navy)}
+.site-footer a {color:var(--link)}
+.site-footer .legal {color:var(--muted);border-color:#dcd5e9}
+.staff-shell {grid-template-columns:230px minmax(0,1fr)}
+.staff-sidebar {background:#fff url("../img/alderwick-red-rock.svg") left bottom / auto 150px no-repeat;color:var(--ink);border-right:1px solid var(--line);padding:20px 14px 128px;gap:4px}
+.staff-sidebar .brand {color:var(--navy);padding:6px 8px 23px}
+.staff-sidebar .brand small {color:var(--muted)}
+.staff-sidebar .nav-label {color:#657087;font-size:.7rem;letter-spacing:.08em}
+.staff-sidebar a.nav-item {color:#343b56;border-left:3px solid transparent;padding:11px 10px;min-height:42px;gap:7px}
+.staff-sidebar a.nav-item:hover {background:#f1f3fb;color:var(--link)}
+.staff-sidebar a.nav-item.active {background:#ffe8ee;color:#a60026;border-left-color:var(--brand);font-weight:700}
+.staff-sidebar .ai-sparkle {color:var(--ai)}
+.staff-sidebar .ai-badge,.ai-badge {background:var(--ai-light);color:var(--ai-dark)}
+.staff-sidebar .sidebar-footer {color:var(--muted);border-color:var(--line);background:#ffffffdf;border-radius:9px;padding:10px}
+.staff-main {background:var(--page) url("../img/alderwick-red-rock.svg") center bottom / 100% auto no-repeat}
+.staff-topbar {background:#fff;box-shadow:0 1px 5px #20295006}
+.staff-content {padding:30px 30px clamp(100px,16vw,200px)}
+.workspace-kicker {color:var(--ai-dark)}
+.staff-content>.page-header:first-child {padding:0 0 18px;border-bottom:1px solid var(--line)}
+.staff-assistant-launcher,.chatbot-launcher {background:var(--ai);color:white}
+.staff-assistant-launcher:hover,.chatbot-launcher:hover {background:var(--ai-dark)}
+.assistant-card>.card-header {background:linear-gradient(110deg,#5b25b6,#7441d6);color:#fff;padding:18px 20px}
+.assistant-card>.card-header h2,.assistant-card>.card-header p {color:#fff}
+.assistant-card>.card-header p {line-height:1.5}
+.assistant-messages {background:#f9f7ff}
+.assistant-welcome {border-color:#e2d9fa;background:#fff}
+.assistant-welcome strong {color:var(--ai-dark)}
+.assistant-message-user {background:#eee7ff;border-color:#dcd1fc}
+.assistant-message a {color:var(--ai-dark);font-weight:650}
+.assistant-form .btn {background:var(--ai)}
+.assistant-form .btn:hover {background:var(--ai-dark)}
+.chatbot-header {background:var(--ai)}
+.chatbot-header p {color:#f6efff}
+.chatbot-msg-user {background:var(--ai-light);border-color:#ded3f9}
+.chatbot-chip {color:var(--ai-dark);border-color:#dbd0f6}
+.chatbot-chip:hover {background:var(--ai-light)}
+.chatbot-chip-primary {color:#fff;background:var(--brand);border-color:var(--brand)}
+.chatbot-chip-primary:hover {background:var(--brand-dark)}
+.profile-heading {display:flex;align-items:center;gap:16px;margin:18px 0 24px}
+.profile-heading h1 {margin:0 0 4px}
+.profile-heading .avatar {width:58px;height:58px;background:var(--ai-light);color:var(--ai-dark)}
+.profile-heading p {margin:0;color:var(--muted)}
+.profile-breadcrumb {font-size:.86rem;font-weight:650}
+.profile-split {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(315px,1fr);align-items:start;gap:24px}
+.profile-records {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;min-width:0}
+.profile-records>.card {padding:20px;min-width:0}
+.profile-records>.card h2 {margin:0 0 12px;font-size:1.1rem}
+.profile-records>.card:first-child,.profile-records>.card:nth-last-child(-n+3) {grid-column:1/-1}
+.profile-records>.card>dl {display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:8px 16px;margin:0 0 16px}
+.profile-records dt {color:var(--muted);font-weight:650}
+.profile-records dd {margin:0;overflow-wrap:anywhere}
+.profile-records ul {padding-left:18px}
+.profile-records li {padding:8px 0;border-bottom:1px solid #edf0f6}
+.profile-records li:last-child {border:0}
+.profile-records article {padding:12px 0;border-bottom:1px solid var(--line)}
+.profile-records article:last-child {border:0}
+.profile-records .record-allergies {background:#fff8fa;border-color:#efd3dc}
+.profile-records .record-allergies h2 {color:var(--danger)}
+.profile-records .record-medications {background:#f7faff;border-color:#dbe5fb}
+.profile-records .record-medications h2 {color:var(--link)}
+.profile-records .record-labs {grid-column:1/-1}
+.profile-records .record-labs h2 {color:var(--ai-dark)}
+.profile-side {display:grid;gap:16px;min-width:0}
+.profile-side .assistant-card {margin:0}
+.profile-side .assistant-messages {max-height:38vh;padding:14px}
+.profile-side .assistant-message {max-width:100%}
+.profile-side .assistant-form {padding:16px}
+.profile-guidance {padding:18px;background:#f8f5ff;border-color:#ded3fa}
+.profile-guidance h2 {font-size:1.04rem;color:var(--ai-dark);margin:0 0 8px}
+.profile-guidance p {font-size:.9rem;margin:0}
+.confirm-layout {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:22px;align-items:start}
+.confirm-meta {padding:20px}
+.confirm-meta p {overflow-wrap:anywhere}
+.confirm-table .table-wrap {overflow-x:auto}
+.confirm-table td {white-space:pre-wrap;overflow-wrap:anywhere}
+.confirm-table th:last-child {background:var(--ai-light);color:var(--ai-dark)}
+.confirm-table td:last-child {background:#faf8ff}
+.confirm-decision {padding:20px}
+.confirm-decision h2 {font-size:1.15rem;color:var(--ai-dark)}
+.confirm-decision form {display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.confirm-decision [role=alert] {background:var(--danger-light);border-radius:8px;padding:12px;color:var(--danger)}
+@media(max-width:1250px){.profile-records {grid-template-columns:1fr}.profile-records>.card {grid-column:1/-1}}
+@media(max-width:980px){.staff-shell{grid-template-columns:1fr}.staff-sidebar{position:relative;height:auto;padding:14px 16px;background-image:none}.staff-sidebar .brand{padding:4px 8px}.staff-content{padding:24px 24px 100px}.profile-split,.confirm-layout{grid-template-columns:1fr}.profile-side .assistant-messages{max-height:45vh}}
+@media(max-width:640px){.staff-content{padding:16px 16px 88px}.staff-topbar{padding:12px 16px}.profile-heading{gap:10px}.profile-records>.card>dl{grid-template-columns:1fr;gap:4px}.profile-records dd{margin-bottom:8px}.profile-records>.card,.confirm-meta,.confirm-decision{padding:16px}.hero{padding-block:38px}.site-footer{background-size:auto 120px;padding-bottom:120px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media print{.staff-sidebar,.staff-topbar,.staff-assistant-float,.profile-side,.chatbot{display:none!important}.staff-shell{display:block}.staff-main,.site-footer{background:#fff!important}.staff-content{padding:0}}
