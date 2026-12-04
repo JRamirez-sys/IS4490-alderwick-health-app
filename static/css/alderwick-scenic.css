@@ -47,6 +47,7 @@ input[type=checkbox],input[type=radio] {accent-color:var(--ai)}
 .hero {background:linear-gradient(115deg,#242b55 0%,#343878 52%,#60329b 100%);padding-block:62px 72px}
 .hero p {color:#f0efff}
 .hero h1 {color:white}
+.hero-concierge p,.hero-concierge strong {color:#000}
 .hero-concierge .btn {background:var(--ai)}
 .hero-concierge .btn:hover {background:var(--ai-dark)}
 .site-footer {background:#f5f1fb url("../img/alderwick-red-rock.svg") center bottom / 100% auto no-repeat;color:var(--muted);padding-bottom:clamp(118px,15vw,220px);border-top:1px solid var(--line)}
