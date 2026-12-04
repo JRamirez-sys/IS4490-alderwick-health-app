@@ -92,6 +92,36 @@ class WorkspaceTests(TestCase):
         self.assertEqual(self.client.post(path,{"decision":"confirm"}).status_code,403)
         self.assertTrue(AuditLog.objects.filter(action="clinical_update",patient=self.patient).exists())
 
+    def test_doctor_can_add_peanut_allergy_to_patient_profile(self):
+        self.login(self.provider.user)
+
+        prepare_response = self.client.post(
+            self.prepare(),
+            {
+                "substance": "Peanuts",
+                "reaction": "Hives",
+                "severity": "severe",
+                "recorded_on": "",
+            },
+        )
+
+        self.assertEqual(prepare_response.status_code, 302)
+        self.assertFalse(Allergy.objects.filter(patient=self.patient, substance="Peanuts").exists())
+
+        confirmation_path = prepare_response["Location"]
+        confirmation = self.client.get(confirmation_path)
+        self.assertContains(confirmation, "Peanuts")
+        self.assertContains(confirmation, "Hives")
+
+        confirm_response = self.client.post(confirmation_path, {"decision": "confirm"})
+
+        self.assertRedirects(confirm_response, reverse("staff_profiles:patient", args=[self.patient.pk]))
+        allergy = Allergy.objects.get(patient=self.patient, substance="Peanuts")
+        self.assertEqual(allergy.reaction, "Hives")
+        self.assertEqual(allergy.severity, "severe")
+        self.assertContains(self.profile(self.patient), "Peanuts")
+        self.assertTrue(AuditLog.objects.filter(action="clinical_update", patient=self.patient).exists())
+
     def test_another_session_denied(self):
         self.login(self.provider.user)
         path=self.stage()["Location"]
