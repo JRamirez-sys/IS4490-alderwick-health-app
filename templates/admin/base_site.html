@@ -1,4 +1,6 @@
 {% extends "admin/base.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/alderwick-admin.css' %}?v=20261203-1">{% endblock %}
 
 {% block title %}{{ title }} | Alderwick administration{% endblock %}
 
@@ -9,6 +11,6 @@
 {% block nav-global %}
 {{ block.super }}
 {% if request.user.role == "admin" %}
-<a href="{% url 'audit:ai_audit_review' %}">AI audit review</a>
+<a href="{% url 'audit:ai_audit_review' %}">AI audit review</a> · <a href="{% url 'staff_profiles:dashboard' %}">Staff workspace</a>
 {% endif %}
 {% endblock %}

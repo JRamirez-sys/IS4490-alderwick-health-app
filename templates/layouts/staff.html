@@ -5,6 +5,10 @@
   <aside class="staff-sidebar" aria-label="Workspace navigation">
     <a class="brand" href="{% url 'accounts:home' %}">{% include "includes/logo.html" with fill="#1b7a80" %}<span>Alderwick<small>{% block workspace_name %}Workspace{% endblock %}</small></span></a>
     {% block sidebar %}{% endblock %}
+    {% if request.resolver_match.namespace != 'staff_profiles' %}{% if user.is_doctor or user.is_front_office or user.role == 'ai_engineer' or user.role == 'admin' and user.is_superuser %}
+    <div class="nav-label">Alderwick workspace</div>
+    <a class="nav-item" href="{% url 'staff_profiles:dashboard' %}">Staff profiles</a>
+    {% endif %}{% endif %}
     <div class="sidebar-footer">Synthetic data only.<br>Every chart access is logged.</div>
   </aside>
   <div class="staff-main">

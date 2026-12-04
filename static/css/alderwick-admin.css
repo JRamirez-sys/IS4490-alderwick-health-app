@@ -1,0 +1,9 @@
+/* Django administration shares the scenic identity without replacing admin permissions or views. */
+:root,html[data-theme="light"] {--primary:#6730c9;--secondary:#262747;--accent:#fff;--header-color:#fff;--header-branding-color:#fff;--header-bg:#262747;--header-link-color:#fff;--breadcrumbs-bg:#5b25b6;--breadcrumbs-fg:#f2ecff;--breadcrumbs-link-fg:#fff;--link-fg:#244cba;--link-hover-color:#17358d;--button-bg:#c9002e;--button-hover-bg:#a60026;--default-button-bg:#6730c9;--default-button-hover-bg:#5125a4;--body-bg:#f7f8fc;--body-fg:#22273c;--body-quiet-color:#596278;--hairline-color:#dfe3ed;--border-color:#dfe3ed}
+#header {padding-block:16px}
+#site-name a {font-weight:700}
+.module {border:1px solid var(--hairline-color);border-radius:10px;overflow:hidden}
+#content {padding-bottom:110px}
+#container {background-image:url("../img/alderwick-red-rock.svg");background-repeat:no-repeat;background-position:center bottom;background-size:100% auto}
+@media(max-width:640px){#container {background-size:auto 110px}}
+@media print{#container{background-image:none}}

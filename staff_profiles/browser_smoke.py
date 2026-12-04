@@ -116,6 +116,44 @@ def main():
             assert response.status==403
             expect(page.get_by_text("Michael Anderson",exact=False)).to_have_count(0)
             context.close()
+            # Scenic UI acceptance: actual public, patient, clinical, front-office, admin and engineer pages.
+            public_context=browser.new_context(viewport={"width":1440,"height":1000})
+            public_page=public_context.new_page()
+            assert public_page.goto(base+"/").status==200
+            expect(public_page.locator(".site-footer")).to_be_visible()
+            assert public_page.locator(".site-footer").evaluate("(el) => getComputedStyle(el).backgroundImage.includes('alderwick-red-rock.svg')")
+            public_page.screenshot(path=str(out/"11-scenic-public.png"),full_page=True)
+            public_context.close()
+            for role_user, route, shot in [
+                (provider.user, reverse("staff_profiles:patient",args=[patient.pk]), "12-scenic-doctor-profile.png"),
+                (front, reverse("staff_profiles:patient",args=[patient.pk]), "13-scenic-front-office.png"),
+                (patient.user, reverse("portal:dashboard"), "14-scenic-patient.png"),
+                (admin, reverse("admin:index"), "15-scenic-administration.png"),
+                (engineer, reverse("aiops:index"), "16-scenic-engineer.png"),
+            ]:
+                context,page=login(role_user)
+                assert page.goto(base+route).status==200
+                if role_user.role in (User.Role.DOCTOR,User.Role.FRONT_OFFICE):
+                    expect(page.locator(".profile-split")).to_be_visible()
+                    expect(page.locator(".profile-side [data-assistant-input]")).to_be_visible()
+                    assert page.locator("[data-assistant-form]").count()==1
+                    assert page.locator(".profile-split").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length")==2
+                    if role_user.role==User.Role.FRONT_OFFICE:
+                        expect(page.locator(".record-allergies")).to_have_count(0)
+                        expect(page.locator(".record-medications")).to_have_count(0)
+                        expect(page.locator(".record-labs")).to_have_count(0)
+                    page.screenshot(path=str(out/shot),full_page=True)
+                    page.set_viewport_size({"width":390,"height":844})
+                    assert page.locator(".profile-split").evaluate("(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length")==1
+                    page.screenshot(path=str(out/("mobile-"+shot)),full_page=True)
+                elif role_user.role==User.Role.ADMIN:
+                    expect(page.locator("#site-name")).to_be_visible()
+                    assert page.locator("#container").evaluate("(el) => getComputedStyle(el).backgroundImage.includes('alderwick-red-rock.svg')")
+                    page.screenshot(path=str(out/shot),full_page=True)
+                else:
+                    expect(page.locator("link[href*='alderwick-scenic.css']")).to_have_count(1)
+                    page.screenshot(path=str(out/shot),full_page=True)
+                context.close()
             browser.close()
     finally:
         server.terminate()
