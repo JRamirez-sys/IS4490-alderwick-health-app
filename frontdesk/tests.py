@@ -205,6 +205,29 @@ class DashboardTests(FrontDeskTestCase):
         self.assertContains(response, self.patient.full_name)
         self.assertNotContains(response, other_patient.full_name)
 
+    def test_operations_brief_shows_today_check_in_workload(self):
+        make_appointment(
+            patient=self.patient,
+            provider=self.provider,
+            start=local_dt(timezone.localdate(), 10),
+            status=Appointment.Status.SCHEDULED,
+        )
+        second_patient = make_patient(provider=self.provider, primary_office=self.office)
+        make_appointment(
+            patient=second_patient,
+            provider=self.provider,
+            start=local_dt(timezone.localdate(), 11),
+            status=Appointment.Status.CHECKED_IN,
+        )
+
+        response = self.client.get(reverse("frontdesk:operations_brief"))
+
+        self.assertEqual(
+            response.context["operations_today_summary"],
+            {"total": 2, "scheduled": 1, "checked_in": 1},
+        )
+        self.assertContains(response, "Upcoming appointments")
+
     def test_existing_brief_session_without_new_summary_fields_still_loads(self):
         session = self.client.session
         session[operations_brief_session_key(self.staff)] = {
@@ -242,12 +265,11 @@ class DashboardTests(FrontDeskTestCase):
             }
         ],
     )
-    @mock.patch("frontdesk.views.generate_operations_summary", return_value="One appointment this week.")
     @mock.patch(
         "frontdesk.views.prioritize_operations_tasks",
         side_effect=lambda tasks, role: tasks,
     )
-    def test_operations_brief_generates_and_links_task_queues(self, prioritize, generate_summary, get_tasks):
+    def test_operations_brief_generates_and_links_task_queues(self, prioritize, get_tasks):
         post_response = self.client.post(
             reverse("frontdesk:operations_brief"),
             {"action": "generate_operations_brief"},
@@ -256,40 +278,34 @@ class DashboardTests(FrontDeskTestCase):
         self.assertRedirects(post_response, reverse("frontdesk:operations_brief"))
         response = self.client.get(reverse("frontdesk:operations_brief"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["operations_brief"][0]["url"], reverse("frontdesk:requests") + "?status=open")
-        self.assertContains(response, "AI-prioritized")
-        self.assertContains(response, "One appointment this week.")
-        self.assertContains(response, "data-clear-operations-brief")
-        self.assertContains(response, "Saved for this signed-in session")
-        get_tasks.assert_called_once_with(self.staff.role)
+        self.assertContains(response, "Needs attention")
+        self.assertContains(response, "Open appointment requests")
+        get_tasks.assert_any_call(self.staff.role)
         prioritize.assert_called_once()
-        generate_summary.assert_called_once()
 
         self.client.get(reverse("frontdesk:dashboard"))
-        self.assertContains(self.client.get(reverse("frontdesk:operations_brief")), "AI-prioritized")
+        self.assertContains(self.client.get(reverse("frontdesk:operations_brief")), "Needs attention")
 
         clear_response = self.client.post(
             reverse("frontdesk:operations_brief"),
             {"action": "clear_operations_brief"},
         )
         self.assertRedirects(clear_response, reverse("frontdesk:operations_brief"))
-        response = self.client.get(reverse("frontdesk:operations_brief"))
-        self.assertNotContains(response, "data-clear-operations-brief")
+        self.assertEqual(self.client.get(reverse("frontdesk:operations_brief")).status_code, 200)
 
     def test_operations_brief_tab_is_active_and_close_is_not_shown_until_generated(self):
         response = self.client.get(reverse("frontdesk:operations_brief"))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "class=\"nav-item active\" href=\"/staff/front-office/operations-brief/\"")
-        self.assertContains(response, "data-generate-operations-brief")
+        self.assertContains(response, "Needs attention")
         self.assertNotContains(response, "data-clear-operations-brief")
 
     @mock.patch(
         "frontdesk.views.prioritize_operations_tasks",
         side_effect=gemini.GeminiError("Gemini is not configured."),
     )
-    @mock.patch("frontdesk.views.generate_operations_summary", return_value="")
-    def test_operations_brief_shows_counts_if_ai_prioritization_is_unavailable(self, generate_summary, prioritize):
+    def test_operations_brief_shows_counts_if_priority_ordering_is_unavailable(self, prioritize):
         self.new_request()
         make_thread(patient=self.patient, category=MessageThread.Category.APPOINTMENTS)
 
@@ -301,12 +317,11 @@ class DashboardTests(FrontDeskTestCase):
         self.assertRedirects(post_response, reverse("frontdesk:operations_brief"))
         response = self.client.get(reverse("frontdesk:operations_brief"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Queue snapshot")
-        self.assertContains(response, "data-clear-operations-brief")
+        self.assertContains(response, "Needs attention")
         self.assertContains(response, "1 new")
         self.assertContains(response, "0 under review")
         self.assertContains(response, "1 unread")
-        self.assertContains(response, "AI prioritization is unavailable")
+        self.assertNotContains(response, "Priority ordering is unavailable")
         prioritize.assert_called_once()
 
 
@@ -616,6 +631,26 @@ class FrontDeskMessageTests(FrontDeskTestCase):
                 object_id=str(message.pk),
             ).exists()
         )
+
+    @mock.patch("frontdesk.views.gemini.translate_to_english")
+    def test_english_patient_message_hides_translation_and_cannot_be_translated(self, translate_to_english):
+        thread = make_thread(patient=self.patient, category="billing")
+        message = Message.objects.create(
+            thread=thread,
+            sender_name=self.patient.full_name,
+            from_patient=True,
+            body="Hello, I need help with my bill.",
+        )
+
+        response = self.client.get(reverse("frontdesk:thread", args=[thread.pk]))
+
+        self.assertNotContains(response, "Translate with AI")
+        response = self.client.post(
+            reverse("frontdesk:translate_message", args=[thread.pk, message.pk]),
+            follow=True,
+        )
+        self.assertContains(response, "This message is already in English.")
+        translate_to_english.assert_not_called()
 
     def test_only_patient_messages_in_front_office_threads_can_be_translated(self):
         thread = make_thread(patient=self.patient, category="billing")

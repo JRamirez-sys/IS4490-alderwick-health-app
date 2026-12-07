@@ -22,6 +22,13 @@
     </div>
   </article>
   <aside class="resource-detail-aside">
+    {% if public_translation_patient %}
+    <form method="post" action="{% url 'public:resource_translated_download' document.slug %}">
+      {% csrf_token %}
+      <button class="btn btn-secondary" type="submit">Download {{ public_translation_patient.preferred_language }} PDF</button>
+      <p class="muted">AI-generated translation; the English policy remains authoritative.</p>
+    </form>
+    {% endif %}
     {% if summary_available %}
     <details class="card policy-summary-widget" {% if summary_form.errors %}open{% endif %}>
       <summary class="policy-summary-trigger">

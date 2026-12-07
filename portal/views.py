@@ -260,6 +260,9 @@ def translate_message(request, pk, message_pk):
     if not target_language:
         messages.error(request, "Add a preferred language to your profile before translating messages.")
         return redirect("portal:thread", pk=thread.pk)
+    if patient.prefers_english:
+        messages.error(request, "Translation is unavailable when your preferred language is English.")
+        return redirect("portal:thread", pk=thread.pk)
 
     try:
         translation = gemini.translate_to_language(message.body, target_language, actor_role=request.user.role)
@@ -329,6 +332,11 @@ def translate_page(request):
     target_language = patient.preferred_language.strip()
     if not target_language:
         return JsonResponse({"error": "Add a preferred language to your profile before translating."}, status=400)
+    if patient.prefers_english:
+        return JsonResponse(
+            {"error": "Translation is unavailable when your preferred language is English."},
+            status=400,
+        )
 
     try:
         translations = gemini.translate_text_batch(

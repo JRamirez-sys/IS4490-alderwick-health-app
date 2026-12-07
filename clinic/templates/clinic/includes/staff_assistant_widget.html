@@ -32,7 +32,7 @@
         </button>
       </div>
     </div>
-    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, say “Open [patient name or MRN]”, then describe your change in ordinary language. Review and confirm each proposed edit. Switch modes to clear the chat transcript.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
+    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, enter an exact full name or MRN. The read-only local patient lookup searches only records you are authorized to view; it does not send patient data to Gemini. Switch modes to clear the private record context.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
   </form>
 </section>
 {% endwith %}

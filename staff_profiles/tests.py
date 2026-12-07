@@ -62,16 +62,67 @@ class WorkspaceTests(TestCase):
         self.assertContains(self.profile(self.patient),"SECRET-ALLERGY")
         self.assertEqual(self.profile(self.foreign).status_code,403)
 
+    def test_doctor_workspace_hides_platform_and_ai_monitoring(self):
+        self.login(self.provider.user)
+
+        response = self.dashboard()
+
+        self.assertNotContains(response, "Platform overview")
+        self.assertNotContains(response, "AI status counts")
+
+    def test_doctor_staff_profiles_keeps_clinician_navigation(self):
+        self.login(self.provider.user)
+
+        response = self.profile(self.patient)
+
+        for label in (
+            "Today",
+            "Schedule",
+            "My patients",
+            "Patient messages",
+            "Document generator",
+            "Employee assistant",
+            "Medicine lookup",
+            "Practice policies",
+            "Staff profiles",
+        ):
+            with self.subTest(label=label):
+                self.assertContains(response, label)
+        self.assertContains(response, 'class="nav-item active" href="/staff/profiles/"', html=False)
+
     def test_front_scope_and_redaction(self):
         self.login(self.front)
         self.assertNotContains(self.profile(self.patient),"SECRET-ALLERGY")
         self.assertEqual(self.profile(self.foreign).status_code,403)
         self.assertEqual(self.client.get(self.prepare()).status_code,403)
 
+    def test_front_office_profile_keeps_the_front_office_navigation(self):
+        self.login(self.front)
+
+        response = self.profile(self.patient)
+
+        for label in (
+            "Dashboard",
+            "Appointment requests",
+            "Schedule",
+            "Patient messages",
+            "Patient lookup",
+            "Website chat requests",
+            "Employee assistant",
+            "Medicine lookup",
+            "Staff profiles",
+        ):
+            with self.subTest(label=label):
+                self.assertContains(response, label)
+        self.assertContains(response, 'class="nav-item active" href="/staff/profiles/"', html=False)
+
     def test_engineer_aggregates_only(self):
         self.login(self.engineer)
-        self.assertContains(self.dashboard(),"Patient profiles")
-        self.assertNotContains(self.dashboard(),self.patient.last_name)
+        response = self.dashboard()
+        self.assertContains(response,"Platform overview")
+        self.assertContains(response,"AI status counts")
+        self.assertContains(response,"Patient profiles")
+        self.assertNotContains(response,self.patient.last_name)
         self.assertEqual(self.profile(self.patient).status_code,403)
 
     def test_admin_facility_wide(self):

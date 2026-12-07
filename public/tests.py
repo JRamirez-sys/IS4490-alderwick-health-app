@@ -75,6 +75,66 @@ class DirectoryPageTests(TestCase):
         self.assertContains(response, "Alderwick Sandy Clinic")
         self.assertEqual(response.context["provider_count"], 2)
 
+    def test_non_english_patient_sees_public_translation_controls(self):
+        patient = make_patient(provider=self.liu, preferred_language="Spanish")
+        self.client.force_login(patient.user)
+
+        home = self.client.get(reverse("public:home"))
+        resource = self.client.get(reverse("public:resource_detail", args=["new-patients"]))
+
+        self.assertContains(home, 'id="portal-page-translate-button"')
+        self.assertContains(home, "portal-translation.js")
+        self.assertContains(home, 'data-preferred-language="Spanish"')
+        self.assertContains(resource, "Download Spanish PDF")
+
+    def test_english_patient_does_not_see_public_translation_controls(self):
+        patient = make_patient(provider=self.liu, preferred_language="English")
+        self.client.force_login(patient.user)
+
+        response = self.client.get(reverse("public:home"))
+
+        self.assertNotContains(response, 'id="portal-page-translate-button"')
+        self.assertNotContains(response, "portal-translation.js")
+
+    @mock.patch(
+        "public.views.gemini.translate_text_batch",
+        return_value=["Nueva política", "Resumen", "Contenido de la política"],
+    )
+    def test_non_english_patient_can_download_translated_policy_pdf(self, translate_text_batch):
+        patient = make_patient(provider=self.liu, preferred_language="Spanish")
+        self.client.force_login(patient.user)
+
+        response = self.client.post(
+            reverse("public:resource_translated_download", args=["new-patients"]),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn('filename="new-patients-spanish.pdf"', response["Content-Disposition"])
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        translate_text_batch.assert_called_once_with(
+            [
+                "New Patient Policy",
+                "How to become an Alderwick patient and prepare for your first visit.",
+                "## Bring\n- Insurance card",
+            ],
+            "Spanish",
+            actor_role="patient",
+            operation="portal_page_translation",
+        )
+
+    @mock.patch("public.views.gemini.translate_text_batch")
+    def test_english_patient_cannot_download_translated_policy_pdf(self, translate_text_batch):
+        patient = make_patient(provider=self.liu, preferred_language="English")
+        self.client.force_login(patient.user)
+
+        response = self.client.post(
+            reverse("public:resource_translated_download", args=["new-patients"]),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        translate_text_batch.assert_not_called()
+
     def test_provider_list_shows_active_providers_with_next_slot(self):
         response = self.client.get(reverse("public:provider_list"))
         self.assertEqual(sorted(self.names(response)), ["Brooks", "Liu"])

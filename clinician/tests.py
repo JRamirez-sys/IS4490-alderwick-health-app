@@ -218,50 +218,16 @@ class DashboardAndScheduleTests(ClinicianTestCase):
         self.assertContains(response, "Unsigned notes")
         self.assertNotContains(response, "AI-generated overview")
 
-    @mock.patch(
-        "clinician.views.get_operations_tasks",
-        return_value=[
-            {
-                "key": "unsigned_notes",
-                "label": "Unsigned notes",
-                "count": 1,
-                "over_24h": 1,
-                "oldest_age_hours": 72,
-            }
-        ],
-    )
-    @mock.patch("clinician.views.generate_operations_summary", return_value="One appointment this week.")
-    @mock.patch(
-        "clinician.views.prioritize_operations_tasks",
-        side_effect=lambda tasks, role: tasks,
-    )
-    def test_dashboard_generates_operations_brief_for_current_provider(
-        self, prioritize, generate_summary, get_tasks
-    ):
-        post_response = self.client.post(
-            reverse("clinician:dashboard"),
-            {"action": "generate_operations_brief"},
-        )
-
-        self.assertRedirects(post_response, reverse("clinician:dashboard"))
+    def test_dashboard_uses_clear_today_focused_sections(self):
         response = self.client.get(reverse("clinician:dashboard"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["operations_brief"][0]["url"], "#notes")
-        self.assertContains(response, "AI-prioritized")
-        self.assertContains(response, "One appointment this week.")
-        self.assertContains(response, "data-clear-operations-brief")
-        self.assertContains(response, "Saved for this signed-in session")
-        get_tasks.assert_called_once_with(self.provider.user.role, provider=self.provider)
-        prioritize.assert_called_once()
-        generate_summary.assert_called_once()
 
-        clear_response = self.client.post(
-            reverse("clinician:dashboard"),
-            {"action": "clear_operations_brief"},
-        )
-        self.assertRedirects(clear_response, reverse("clinician:dashboard"))
-        response = self.client.get(reverse("clinician:dashboard"))
-        self.assertNotContains(response, "data-clear-operations-brief")
+        self.assertContains(response, "Today's schedule")
+        self.assertContains(response, "Needs attention")
+        self.assertContains(response, "Unsigned notes")
+        self.assertContains(response, "Patient messages")
+        self.assertContains(response, "Abnormal results")
+        self.assertNotContains(response, "Organize your workday")
+        self.assertNotContains(response, "Refresh priorities")
 
     def test_schedule_by_date(self):
         day = tomorrow()
@@ -495,6 +461,26 @@ class ClinicianMessagingTests(ClinicianTestCase):
                 object_id=str(message.pk),
             ).exists()
         )
+
+    @mock.patch("clinician.views.gemini.translate_to_english")
+    def test_english_patient_message_hides_translation_and_cannot_be_translated(self, translate_to_english):
+        thread = make_thread(patient=self.patient, category="clinical")
+        message = Message.objects.create(
+            thread=thread,
+            sender_name=self.patient.full_name,
+            from_patient=True,
+            body="Hello, I need help with my medication.",
+        )
+
+        response = self.client.get(reverse("clinician:thread", args=[thread.pk]))
+
+        self.assertNotContains(response, "Translate with AI")
+        response = self.client.post(
+            reverse("clinician:translate_message", args=[thread.pk, message.pk]),
+            follow=True,
+        )
+        self.assertContains(response, "This message is already in English.")
+        translate_to_english.assert_not_called()
 
     def test_translation_is_scoped_to_assigned_patient_messages(self):
         thread = make_thread(patient=self.patient, category="clinical")

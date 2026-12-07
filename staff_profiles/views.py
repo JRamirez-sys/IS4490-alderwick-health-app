@@ -23,7 +23,7 @@ from .models import ArchivedPatient, ArchivedStaff
 def dashboard(request):
     user = actor(request)
     ctx = {"role": user.role}
-    if user.role in (User.Role.ADMIN, User.Role.DOCTOR, User.Role.AI_ENGINEER):
+    if user.role == User.Role.AI_ENGINEER:
         ctx["metrics"] = services.monitoring(request)
     if user.role != User.Role.AI_ENGINEER:
         query = request.GET.get("q", "").strip()[:100]

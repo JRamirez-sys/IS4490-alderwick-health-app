@@ -7,8 +7,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from aiops.models import AIOperation
 from clinic.models import PolicyDocument
-from clinic.testing import make_user
+from clinic.testing import make_patient, make_provider, make_user
 
 
 class StaffPolicyAssistantTests(TestCase):
@@ -85,6 +86,32 @@ class StaffPolicyAssistantTests(TestCase):
                 b'class="btn btn-secondary assistant-link"',
                 response.content.index(b'id="dq"'),
             ),
+        )
+
+    def test_patient_records_mode_uses_local_scoped_sql_lookup_without_gemini(self):
+        provider = make_provider()
+        patient = make_patient(provider=provider, first_name="Avery", last_name="Nguyen")
+        self.client.force_login(provider.user)
+
+        with mock.patch("clinic.staff_assistant.gemini.generate_text") as generate_text:
+            for query in (patient.mrn, patient.full_name):
+                with self.subTest(query=query):
+                    response = self.post_chat(
+                        [{"role": "user", "content": query}],
+                        mode="records",
+                    )
+
+                    self.assertEqual(response.status_code, 200)
+                    self.assertTrue(response.json()["record_mode"])
+                    self.assertIn(patient.mrn, response.json()["answer"])
+        generate_text.assert_not_called()
+        self.assertTrue(
+            AIOperation.objects.filter(
+                operation=AIOperation.Operation.PATIENT_RECORD_LOOKUP,
+                status=AIOperation.Status.SUCCEEDED,
+                model="local-sql",
+                actor_role=User.Role.DOCTOR,
+            ).exists()
         )
 
     def test_chat_uses_only_public_policies_and_returns_verified_links(self):

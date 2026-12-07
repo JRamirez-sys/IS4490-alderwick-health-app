@@ -116,10 +116,6 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 SESSION_COOKIE_AGE = 60 * 60 * 8  # one clinic shift
-PUBLIC_CHAT_GEMINI_DAILY_LIMIT = max(
-    0,
-    int(os.environ.get("PUBLIC_CHAT_GEMINI_DAILY_LIMIT", "100")),
-)
 
 EMAIL_BACKEND = os.environ.get(
     "DJANGO_EMAIL_BACKEND",

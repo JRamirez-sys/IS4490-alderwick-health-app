@@ -73,6 +73,15 @@ class PortalAccessTests(PortalTestCase):
                 self.assertContains(response, 'id="portal-page-translate-button"')
                 self.assertContains(response, "portal-translation.js")
 
+    def test_english_preference_with_whitespace_hides_translation_control(self):
+        self.patient.preferred_language = " English "
+        self.patient.save(update_fields=["preferred_language"])
+
+        response = self.client.get(reverse("portal:dashboard"))
+
+        self.assertNotContains(response, 'id="portal-page-translate-button"')
+        self.assertNotContains(response, "portal-translation.js")
+
 
 class PortalHealthLookupTests(PortalTestCase):
     def post_lookup(self, topic_type="condition", topic="asthma"):
@@ -186,6 +195,18 @@ class PortalHealthLookupTests(PortalTestCase):
 
 
 class PortalPageTranslationTests(PortalTestCase):
+    @mock.patch("portal.views.gemini.translate_text_batch")
+    def test_english_preference_cannot_translate_a_page(self, translate_text_batch):
+        response = self.client.post(
+            reverse("portal:translate_page"),
+            data=json.dumps({"texts": ["Home"]}),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("preferred language is English", response.json()["error"])
+        translate_text_batch.assert_not_called()
+
     @mock.patch(
         "portal.views.gemini.translate_text_batch",
         return_value=["Inicio", "Resumen de salud"],
@@ -420,6 +441,19 @@ class PortalMessagingTests(PortalTestCase):
 
         self.assertNotContains(response, "Translate with AI")
 
+    @mock.patch("portal.views.gemini.translate_to_language")
+    def test_english_preference_cannot_translate_a_message(self, translate_to_language):
+        thread = make_thread(patient=self.patient, category="clinical")
+        message = thread.messages.get()
+
+        response = self.client.post(
+            reverse("portal:translate_message", args=[thread.pk, message.pk]),
+            follow=True,
+        )
+
+        self.assertContains(response, "preferred language is English")
+        translate_to_language.assert_not_called()
+
     def test_disabled_ai_translation_hides_patient_translation_controls(self):
         self.patient.preferred_language = "Spanish"
         self.patient.save(update_fields=["preferred_language"])
@@ -472,6 +506,8 @@ class PortalMessagingTests(PortalTestCase):
 
     @mock.patch("portal.views.gemini.translate_to_language", side_effect=gemini.GeminiError("unavailable"))
     def test_translation_failure_keeps_message_unchanged(self, translate_to_language):
+        self.patient.preferred_language = "Spanish"
+        self.patient.save(update_fields=["preferred_language"])
         thread = make_thread(patient=self.patient)
         message = thread.messages.get()
 

@@ -1,9 +1,7 @@
 import json
 import logging
 
-from django.conf import settings
 from django.contrib import messages
-from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,6 +11,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.decorators import role_required
 from accounts.models import User
 from clinic import gemini
+from clinic.models import Patient
 from clinic.context_processors import PRACTICE
 from frontdesk.forms import StaffNotesForm
 
@@ -29,10 +28,6 @@ CONCIERGE_RATE_KEY = "provider_concierge_request_times"
 CONCIERGE_RATE_WINDOW_SECONDS = 15 * 60
 CONCIERGE_MAX_REQUESTS_PER_WINDOW = 5
 SPECIALTY_SEARCH_RATE_KEY = "chatbot_specialty_search_times"
-PUBLIC_GEMINI_RATE_KEY = "chatbot_public_gemini_request_times"
-PUBLIC_GEMINI_RATE_WINDOW_SECONDS = 15 * 60
-PUBLIC_GEMINI_MAX_REQUESTS_PER_WINDOW = 5
-PUBLIC_GEMINI_DAILY_CACHE_SECONDS = 24 * 60 * 60
 
 front_office_required = role_required(User.Role.FRONT_OFFICE)
 
@@ -52,6 +47,21 @@ def message(request):
         return JsonResponse({"error": "Please type a question."}, status=400)
 
     message_text = text[: engine.MAX_MESSAGE_LENGTH]
+    target_language = _chat_translation_language(request, data)
+    if target_language:
+        try:
+            message_text = gemini.translate_to_language(
+                message_text,
+                "English",
+                actor_role=request.user.role,
+            )[: engine.MAX_MESSAGE_LENGTH]
+        except gemini.GeminiError:
+            reply = engine.Reply(
+                "The language translation service is temporarily unavailable. Please try again, use English, "
+                "or call us. If this is an emergency, call 911.",
+                suggestions=[],
+            )
+            return JsonResponse(reply.as_dict())
     specialty_search = engine.is_public_specialty_definition_question(message_text)
     allow_web_search = (
         _session_rate_limit_allows(
@@ -64,33 +74,43 @@ def message(request):
         else True
     )
     public_rag_question = engine.is_public_rag_question(message_text)
-    allow_gemini = False
-    if public_rag_question:
-        allow_gemini = _session_rate_limit_allows(
-            request,
-            PUBLIC_GEMINI_RATE_KEY,
-            PUBLIC_GEMINI_MAX_REQUESTS_PER_WINDOW,
-            PUBLIC_GEMINI_RATE_WINDOW_SECONDS,
-        ) and _public_gemini_daily_limit_allows()
+    allow_gemini = public_rag_question
     reply = engine.respond(
         message_text,
         allow_web_search=allow_web_search,
         allow_gemini=allow_gemini,
     )
-    if public_rag_question and not allow_gemini:
-        reply.text = (
-            "The AI chat usage limit has been reached for now. Here's the information available on our website.\n\n"
-            + reply.text
-        )
     if specialty_search and not allow_web_search:
         reply.text = (
             "You've reached the short-term web search limit. Here's information from our directory instead.\n\n"
             + reply.text
         )
+    if target_language:
+        try:
+            reply.text = gemini.translate_to_language(
+                reply.text,
+                target_language,
+                actor_role=request.user.role,
+            )
+        except gemini.GeminiError:
+            logger.warning("chatbot_reply_translation_failed language=%s", target_language)
     request.session[SESSION_TOPIC_KEY] = engine.INTENT_LABELS.get(reply.intent, "")
     # Never log what the visitor typed: it may contain health information.
     logger.info("chatbot reply intent=%s chars=%d", reply.intent, len(text))
     return JsonResponse(reply.as_dict())
+
+
+def _chat_translation_language(request, data):
+    if not isinstance(data, dict) or data.get("translate_chat") is not True:
+        return ""
+    if not request.user.is_authenticated or not getattr(request.user, "is_patient", False):
+        return ""
+    try:
+        patient = request.user.patient
+    except Patient.DoesNotExist:
+        return ""
+    language = patient.preferred_language.strip()
+    return "" if not language or patient.prefers_english else language
 
 
 @require_POST
@@ -139,24 +159,6 @@ def _session_rate_limit_allows(request, key, max_requests, window_seconds):
         return False
     recent_requests.append(now)
     request.session[key] = recent_requests
-    return True
-
-
-def _public_gemini_daily_limit_allows():
-    daily_limit = settings.PUBLIC_CHAT_GEMINI_DAILY_LIMIT
-    if daily_limit <= 0:
-        return False
-
-    cache_key = f"chatbot:public-gemini:{timezone.localdate().isoformat()}"
-    if cache.add(cache_key, 1, timeout=PUBLIC_GEMINI_DAILY_CACHE_SECONDS):
-        return True
-    try:
-        request_count = cache.incr(cache_key)
-    except ValueError:
-        return cache.add(cache_key, 1, timeout=PUBLIC_GEMINI_DAILY_CACHE_SECONDS)
-    if request_count > daily_limit:
-        cache.decr(cache_key)
-        return False
     return True
 
 

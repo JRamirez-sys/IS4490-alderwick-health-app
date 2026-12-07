@@ -48,6 +48,20 @@ AI_AGENT_CATALOG = (
         "data_access": "Published practice documents or one general medicine question; no patient-chart retrieval or patient-specific medical advice.",
     },
     {
+        "slug": "patient-record-lookup",
+        "name": "Patient record lookup",
+        "description": "A deterministic employee workflow that finds an authorized patient by exact full name or MRN before opening their record.",
+        "available_to": "Front office, Doctor",
+        "operation_codes": (AIOperation.Operation.PATIENT_RECORD_LOOKUP,),
+        "tools": (
+            {
+                "name": "Authorized patient SQL lookup",
+                "description": "Runs a fixed, parameterized local database query only within the signed-in employee's patient scope.",
+            },
+        ),
+        "data_access": "Local, read-only, role-scoped patient records. Gemini is not called and no patient name, MRN, record contents, or identifiers are included in AI observability metadata.",
+    },
+    {
         "slug": "public-website-assistant",
         "name": "Public website assistant",
         "description": "Answers employee questions about public hours, locations, providers, insurance, booking, and practice resources.",
@@ -82,7 +96,7 @@ AI_AGENT_CATALOG = (
             },
             {
                 "name": "Usage guardrails",
-                "description": "Limits calls to five per session per 15 minutes and a configurable daily cap; prompts and outputs are bounded.",
+                "description": "Prompts and outputs are bounded.",
             },
         ),
         "data_access": "Gemini receives retrieved public website facts and a canonical topic with limited filters. The original visitor message and patient records are excluded.",

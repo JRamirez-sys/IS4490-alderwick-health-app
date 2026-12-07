@@ -6,7 +6,14 @@
     {% if translation_url_name %}
     {% if m.from_patient or translate_all_messages %}
     {% if ai_translation_enabled %}
-    {% if translation_url_name != "portal:translate_message" or patient.preferred_language and patient.preferred_language|lower != "english" %}
+    {% if translation_url_name == "portal:translate_message" %}
+    {% if patient.preferred_language and not patient.prefers_english %}
+    <form method="post" action="{% url translation_url_name thread.pk m.pk %}" class="form-actions">
+      {% csrf_token %}
+      <button class="btn btn-secondary btn-sm" type="submit">Translate with AI</button>
+    </form>
+    {% endif %}
+    {% elif not m.is_likely_english %}
     <form method="post" action="{% url translation_url_name thread.pk m.pk %}" class="form-actions">
       {% csrf_token %}
       <button class="btn btn-secondary btn-sm" type="submit">Translate with AI</button>

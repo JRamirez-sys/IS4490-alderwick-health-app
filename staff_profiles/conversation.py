@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
 from accounts.models import User
+from clinic.patient_lookup import authorized_patient_sql_lookup, is_exact_patient_lookup
 from clinic.models import InsurancePlan, Visit, AppointmentType, Appointment
 from clinic.services import available_slots
 from . import services
@@ -31,15 +32,7 @@ def reply(answer,links=()):
 def profile_link(p):
     return ("Open patient profile",reverse("staff_profiles:patient",args=[p.pk]))
 def resolve(request,query):
-    q=query.strip().strip('"').strip("'").strip()
-    if not q:return []
-    scope=patient_scope(request)
-    rows=list(scope.filter(mrn__iexact=q)[:2])
-    if rows:return rows
-    parts=q.split()
-    if len(parts)>1:
-        return list(scope.filter(first_name__iexact=parts[0],last_name__iexact=" ".join(parts[1:]))[:6])
-    return list(scope.filter(Q(first_name__iexact=q)|Q(last_name__iexact=q))[:6])
+    return authorized_patient_sql_lookup(request, query)
 def select(request,q):
     request.session.pop(KEY,None)
     request.session.pop(SLOTS_KEY,None)
@@ -262,6 +255,9 @@ def dispatch_conversation(request,payload):
         request.session.pop(SLOTS_KEY,None)
         request.session.pop(PRIVATE_KEY,None)
         return reply("Patient context cleared. Which patient should I open?")
+    if mode == "records" and is_exact_patient_lookup(text):
+        p,error=select(request,text)
+        return error if error is not None else summary(request,p)
     registration=re.fullmatch(r"(?:create|register) patient\s+first name:\s*([^;]+)\s*;\s*last name:\s*([^;]+)\s*;\s*date of birth:\s*(\d{4}-\d{2}-\d{2})\s*;\s*sex:\s*(F|M|X)(?:\s*;\s*phone:\s*([^;]+))?",text,re.I)
     if registration:
         require(request,"patient.create")

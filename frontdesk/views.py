@@ -16,9 +16,7 @@ from audit.models import AuditLog
 from audit.utils import log_event
 from clinic import gemini
 from clinic.operations_brief import (
-    generate_operations_summary,
     get_operations_calendar,
-    get_recent_operations_changes,
     get_operations_tasks,
     operations_brief_session_key,
     prioritize_operations_tasks,
@@ -41,6 +39,20 @@ from .policies import build_patient_policy_pdf
 from .scheduling import slot_picker_context
 
 front_office_required = role_required(User.Role.FRONT_OFFICE)
+
+
+def _operations_brief_url(queue_key):
+    return {
+        "appointment_requests": f'{reverse("frontdesk:requests")}?status=open',
+        "front_office_replies": reverse("frontdesk:messages"),
+        "website_chat_requests": reverse("chatbot_staff:chat_requests"),
+    }[queue_key]
+
+
+def _with_operations_brief_urls(items):
+    for item in items:
+        item["url"] = _operations_brief_url(item["key"])
+    return items
 
 
 def _day_bounds(day):
@@ -112,39 +124,34 @@ def operations_brief(request):
             brief = prioritize_operations_tasks(brief, request.user.role)
             ai_prioritized = bool(brief)
         except gemini.GeminiError:
-            brief_error = "AI prioritization is unavailable. Showing current queue counts without AI ranking."
-        for item in brief:
-            item["url"] = {
-                "appointment_requests": f'{reverse("frontdesk:requests")}?status=open',
-                "front_office_replies": reverse("frontdesk:messages"),
-                "website_chat_requests": reverse("chatbot_staff:chat_requests"),
-            }[item["key"]]
-        calendar = get_operations_calendar(office=request.user.office)
-        changes = get_recent_operations_changes()
-        summary = ""
-        summary_error = ""
-        try:
-            summary = generate_operations_summary(
-                brief,
-                calendar["summary"],
-                changes["counts"],
-                request.user.role,
-            )
-        except gemini.GeminiError:
-            summary_error = "AI summary is unavailable. The appointment calendar and recorded changes are still shown."
+            brief_error = "Priority ordering is unavailable. Showing current queue counts in standard order."
+        _with_operations_brief_urls(brief)
         request.session[session_key] = {
             "items": brief,
             "error": brief_error,
             "ai_prioritized": ai_prioritized,
-            "summary": summary,
-            "summary_error": summary_error,
-            "changes": changes["events"],
-            "changes_truncated": changes["truncated"],
         }
         return redirect("frontdesk:operations_brief")
 
     saved_brief = request.session.get(session_key)
+    live_queues = {
+        item["key"]: item
+        for item in _with_operations_brief_urls(get_operations_tasks(request.user.role))
+    }
+    empty_queue = {"count": 0, "new_count": 0, "under_review_count": 0, "unread_count": 0, "open_count": 0}
     calendar = get_operations_calendar(office=request.user.office)
+    today_appointments = calendar["days"][0]["appointments"]
+    today_summary = {
+        "total": len(today_appointments),
+        "scheduled": sum(
+            appointment.status == Appointment.Status.SCHEDULED
+            for appointment in today_appointments
+        ),
+        "checked_in": sum(
+            appointment.status == Appointment.Status.CHECKED_IN
+            for appointment in today_appointments
+        ),
+    }
     for day in calendar["days"]:
         for appointment in day["appointments"]:
             appointment.patient_url = reverse("frontdesk:patient_detail", args=[appointment.patient_id])
@@ -158,15 +165,16 @@ def operations_brief(request):
                 saved_brief.get("ai_prioritized", False) if saved_brief is not None else False
             ),
             "operations_brief_saved": saved_brief is not None,
-            "operations_brief_summary": saved_brief.get("summary", "") if saved_brief is not None else "",
-            "operations_summary_error": (
-                saved_brief.get("summary_error", "") if saved_brief is not None else ""
-            ),
-            "operations_changes": saved_brief.get("changes", []) if saved_brief is not None else [],
-            "operations_changes_truncated": (
-                saved_brief.get("changes_truncated", False) if saved_brief is not None else False
-            ),
             "operations_calendar_days": calendar["days"],
+            "operations_has_upcoming_appointments": any(
+                day["appointments"] for day in calendar["days"]
+            ),
+            "operations_today_summary": today_summary,
+            "operations_overview": {
+                "requests": live_queues.get("appointment_requests", empty_queue),
+                "messages": live_queues.get("front_office_replies", empty_queue),
+                "website_chats": live_queues.get("website_chat_requests", empty_queue),
+            },
         },
     )
 
@@ -533,6 +541,9 @@ def translate_message(request, pk, message_pk):
         queue=MessageThread.Queue.FRONT_OFFICE,
     )
     message = get_object_or_404(Message, pk=message_pk, thread=thread, from_patient=True)
+    if message.is_likely_english:
+        messages.info(request, "This message is already in English.")
+        return redirect("frontdesk:thread", pk=thread.pk)
 
     try:
         translation = gemini.translate_to_english(message.body, actor_role=request.user.role)

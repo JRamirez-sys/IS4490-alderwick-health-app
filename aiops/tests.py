@@ -84,6 +84,8 @@ class AIOperationsTests(TestCase):
         self.assertContains(response, "Google Search grounding")
         self.assertContains(response, "Public website search")
         self.assertContains(response, "Authorized patient allergy match")
+        self.assertContains(response, "Patient record lookup")
+        self.assertContains(response, "Authorized patient SQL lookup")
         self.assertContains(response, "Translation assistant")
         self.assertContains(response, "portal page text may include patient-specific content")
 
@@ -139,6 +141,24 @@ class AIOperationsTests(TestCase):
         self.assertEqual(agents["staff-policy-assistant"]["calls"], 1)
         self.assertEqual(agents["other-ai-operations"]["calls"], 1)
         self.assertEqual(agents["other-ai-operations"]["operation_labels"], "Text generation")
+
+    def test_patient_lookup_usage_is_visible_to_the_ai_engineer(self):
+        AIOperation.objects.create(
+            operation=AIOperation.Operation.PATIENT_RECORD_LOOKUP,
+            status=AIOperation.Status.SUCCEEDED,
+            model="local-sql",
+            actor_role="front_office",
+            duration_ms=8,
+        )
+        self.client.force_login(make_user("ai_engineer"))
+
+        response = self.client.get(reverse("aiops:index"))
+
+        agents = {agent["slug"]: agent for agent in response.context["agent_analytics"]["agents"]}
+        self.assertEqual(agents["patient-record-lookup"]["calls"], 1)
+        self.assertEqual(agents["patient-record-lookup"]["failures"], 0)
+        self.assertContains(response, "Patient record lookup")
+        self.assertContains(response, "local-sql")
 
     def test_public_summary_calls_are_grouped_and_visible_on_the_dashboard(self):
         AIOperation.objects.create(

@@ -14,6 +14,7 @@ urlpatterns = [
     path("insurance/summary/", views.insurance_summary, name="insurance_summary"),
     path("patient-resources/", views.resource_list, name="resource_list"),
     path("patient-resources/<slug:slug>/summary/", views.resource_summary, name="resource_summary"),
+    path("patient-resources/<slug:slug>/translated-download/", views.resource_translated_download, name="resource_translated_download"),
     path("patient-resources/<slug:slug>/", views.resource_detail, name="resource_detail"),
     path("request-appointment/", views.request_appointment, name="request_appointment"),
     path("request-appointment/summary/", views.appointment_summary, name="appointment_summary"),

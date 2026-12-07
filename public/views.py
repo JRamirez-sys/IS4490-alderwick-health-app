@@ -6,16 +6,18 @@ from django.contrib import messages
 from django.core.mail import EmailMessage
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+from accounts.decorators import role_required
+from accounts.models import User
 from audit.models import AuditLog
 from audit.utils import log_event
 from clinic import gemini
-from clinic.models import AppointmentRequest, InsurancePlan, Office, PolicyDocument, Provider, Specialty
+from clinic.models import AppointmentRequest, InsurancePlan, Office, Patient, PolicyDocument, Provider, Specialty
 from clinic.services import available_slots, next_available_slot
 
 from . import ai_summaries
@@ -306,6 +308,42 @@ def resource_summary(request, slug):
     if isinstance(result, HttpResponse) and result.get("Content-Type") == "application/pdf":
         result["Content-Disposition"] = f'attachment; filename="{slug}-ai-summary.pdf"'
     return result
+
+
+@role_required(User.Role.PATIENT)
+@require_POST
+def resource_translated_download(request, slug):
+    document = get_object_or_404(PolicyDocument, slug=slug, is_public=True)
+    try:
+        patient = request.user.patient
+    except Patient.DoesNotExist as exc:
+        raise Http404("No patient record is linked to this account.") from exc
+
+    target_language = patient.preferred_language.strip()
+    if not target_language or patient.prefers_english:
+        return HttpResponse("Translation is unavailable for an English preference.", status=400)
+    source_text = [document.title, document.summary, document.body]
+    if sum(len(value) for value in source_text) > ai_summaries.MAX_POLICY_LENGTH:
+        return HttpResponse("This document is too long to translate.", status=413)
+
+    try:
+        translated_title, translated_summary, translated_body = gemini.translate_text_batch(
+            source_text,
+            target_language,
+            actor_role=request.user.role,
+            operation="portal_page_translation",
+        )
+    except gemini.GeminiError:
+        return HttpResponse("The translation service is temporarily unavailable. Please try again.", status=503)
+
+    pdf = ai_summaries.build_summary_pdf(
+        translated_title,
+        f"{translated_summary}\n\n{translated_body}",
+        f"AI-generated {target_language} translation of this published policy. Review the original English policy for the authoritative version.",
+    )
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{slug}-{target_language.lower().replace(" ", "-")}.pdf"'
+    return response
 
 
 def request_appointment(request):

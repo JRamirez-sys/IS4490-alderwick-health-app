@@ -501,6 +501,9 @@ def translate_message(request, pk, message_pk):
         assigned_provider=provider,
     )
     message = get_object_or_404(Message, pk=message_pk, thread=thread, from_patient=True)
+    if message.is_likely_english:
+        messages.info(request, "This message is already in English.")
+        return redirect("clinician:thread", pk=thread.pk)
 
     try:
         translation = gemini.translate_to_english(message.body, actor_role=request.user.role)

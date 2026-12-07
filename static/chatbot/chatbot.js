@@ -19,6 +19,17 @@
   var busy = false;
   var lastQuestion = "";
 
+  function chatTranslationEnabled() {
+    if (!root.dataset.patientId || !root.dataset.preferredLanguage) return false;
+    try {
+      return window.sessionStorage.getItem(
+        "alderwick-portal-translation:" + root.dataset.patientId
+      ) === "true";
+    } catch {
+      return false;
+    }
+  }
+
   function scrollToEnd() {
     log.scrollTop = log.scrollHeight;
   }
@@ -99,7 +110,7 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text, translate_chat: chatTranslationEnabled() })
     })
       .then(function (response) {
         if (!response.ok) throw new Error("HTTP " + response.status);

@@ -269,6 +269,10 @@ class Patient(models.Model):
         return f"{self.first_name} {self.last_name}"
 
     @property
+    def prefers_english(self):
+        return self.preferred_language.strip().casefold() == "english"
+
+    @property
     def display_name(self):
         if self.preferred_name and self.preferred_name != self.first_name:
             return f"{self.first_name} “{self.preferred_name}” {self.last_name}"
@@ -654,6 +658,12 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender_name}: {self.body[:40]}"
+
+    @property
+    def is_likely_english(self):
+        from .language import is_likely_english
+
+        return is_likely_english(self.body)
 
 
 # ---------------------------------------------------------------------------

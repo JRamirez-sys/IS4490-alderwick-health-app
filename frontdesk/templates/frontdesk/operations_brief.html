@@ -1,11 +1,40 @@
 {% extends "frontdesk/base.html" %}
 {% block title %}Operations brief | Alderwick{% endblock %}
 {% block content %}
-<div class="page-header">
-  <div>
-    <h1>Front-office priorities</h1>
-    <p>Review new requests, patient replies, website chat requests, directory changes, and aging work in one place.</p>
-  </div>
+<div class="page-header"><div><h1>Today</h1><p>{{ office.name|default:"All locations" }} · live counts refresh every minute.</p></div><a class="btn btn-secondary" href="{% url 'frontdesk:schedule' %}">View schedule</a></div>
+<div class="grid grid-3" style="margin-bottom:18px">
+  <a class="card card-link stat stat-warn" href="{% url 'frontdesk:requests' %}?status=open"><div class="label">Open appointment requests</div><div class="value">{{ operations_overview.requests.count }}</div><div class="hint">{{ operations_overview.requests.new_count|default:0 }} new · {{ operations_overview.requests.under_review_count|default:0 }} under review</div></a>
+  <a class="card card-link stat stat-warn" href="{% url 'frontdesk:messages' %}"><div class="label">Messages awaiting reply</div><div class="value">{{ operations_overview.messages.count }}</div><div class="hint">{{ operations_overview.messages.unread_count }} unread</div></a>
+  <a class="card card-link stat" href="{% url 'chatbot_staff:chat_requests' %}"><div class="label">Open website chats</div><div class="value">{{ operations_overview.website_chats.count }}</div><div class="hint">Front-office follow-up</div></a>
 </div>
-{% include "clinic/includes/daily_operations_brief.html" with operations_brief_description="A week-ahead appointment calendar, open work queues, unread patient and website chat messages, and recent policy, provider, insurance, and patient-directory changes." operations_brief_empty_message="No open requests, patient messages, or website chat requests need a reply." %}
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-header"><div><h2>Needs attention</h2><p class="muted">Open items to review today.</p></div></div>
+    <ul class="list">
+      <li><div><a class="title" href="{% url 'frontdesk:requests' %}?status=open">Open appointment requests</a><div class="sub">{{ operations_overview.requests.new_count|default:0 }} new · {{ operations_overview.requests.under_review_count|default:0 }} under review</div></div><span class="badge badge-warning">{{ operations_overview.requests.count }}</span></li>
+      <li><div><a class="title" href="{% url 'frontdesk:messages' %}">Patient messages</a><div class="sub">{{ operations_overview.messages.unread_count }} unread</div></div><span class="badge badge-warning">{{ operations_overview.messages.count }}</span></li>
+      <li><div><a class="title" href="{% url 'chatbot_staff:chat_requests' %}">Website chats</a><div class="sub">Front-office follow-up</div></div><span class="badge badge-warning">{{ operations_overview.website_chats.count }}</span></li>
+    </ul>
+  </section>
+  <section class="card">
+    <div class="card-header"><div><h2>Upcoming appointments</h2><p class="muted">Today and the next six days.</p></div><a href="{% url 'frontdesk:schedule' %}">Full schedule</a></div>
+    <ul class="list">
+      {% if operations_has_upcoming_appointments %}
+        {% for day in operations_calendar_days %}{% if day.appointments %}
+          {% for appointment in day.appointments %}
+          <li><div><a class="title" href="{{ appointment.patient_url }}">{{ appointment.start|date:"D, M j" }} · {{ appointment.start|time:"g:i A" }} · {{ appointment.patient.full_name }}</a><div class="sub">{{ appointment.appointment_type.name }} · {{ appointment.provider.short_name }} · {{ appointment.get_status_display }}</div></div></li>
+          {% endfor %}
+        {% endif %}{% endfor %}
+      {% else %}
+        <li class="empty">No upcoming appointments in the next seven days.</li>
+      {% endif %}
+    </ul>
+  </section>
+</div>
+
+<script>
+  window.setInterval(function () {
+    if (!document.hidden) window.location.reload();
+  }, 60000);
+</script>
 {% endblock %}

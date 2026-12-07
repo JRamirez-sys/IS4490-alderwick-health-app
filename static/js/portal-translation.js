@@ -8,6 +8,10 @@
   const preferenceKey = `alderwick-portal-translation:${form.dataset.patientId}`;
   let originalEntries = null;
 
+  function setTranslationControlLabel(isTranslated) {
+    button.textContent = isTranslated ? "Translate to English" : "Translate with AI";
+  }
+
   function collectEntries() {
     const entries = [];
     const roots = [document.querySelector("#main"), document.querySelector(".subnav")].filter(Boolean);
@@ -85,6 +89,7 @@
     originalEntries.forEach((entry) => entry.set(entry.original));
     originalEntries = null;
     button.setAttribute("aria-pressed", "false");
+    setTranslationControlLabel(false);
   }
 
   async function translateCurrentPage() {
@@ -123,7 +128,8 @@
       });
       originalEntries = entries;
       button.setAttribute("aria-pressed", "true");
-      status.textContent = `Translated to ${result.target_language}. Tap “Translate with AI” again to restore the original.`;
+      setTranslationControlLabel(true);
+      status.textContent = `Translation: ${result.target_language}`;
       return true;
     } catch (error) {
       status.textContent = error.message || "Translation failed. Please try again.";

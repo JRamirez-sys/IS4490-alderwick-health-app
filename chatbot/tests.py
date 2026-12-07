@@ -3,15 +3,14 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
-from django.core.cache import cache
 from django.utils import timezone
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from aiops.models import AIOperation
 from clinic import gemini
 from clinic.models import OfficeHours, PolicyDocument
-from clinic.testing import make_office, make_plan, make_provider, make_specialty, make_user
+from clinic.testing import make_office, make_patient, make_plan, make_provider, make_specialty, make_user
 
 from . import engine
 from .models import ChatContactRequest
@@ -245,7 +244,7 @@ class MessageEndpointTests(ChatbotDataMixin, TestCase):
         self.assertEqual(response.json()["intent"], "medical_advice")
         self.generate.assert_not_called()
 
-    def test_per_session_gemini_limit_uses_rule_based_answer(self):
+    def test_public_rag_questions_are_not_limited_by_prior_session_usage(self):
         session = self.client.session
         session["chatbot_public_gemini_request_times"] = [
             timezone.now().timestamp() for _ in range(5)
@@ -255,24 +254,37 @@ class MessageEndpointTests(ChatbotDataMixin, TestCase):
         response = self.post({"message": "Do you have doctors who speak French?"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("AI chat usage limit", response.json()["reply"])
-        self.assertIn("0 of our providers speak French", response.json()["reply"])
-        self.generate.assert_not_called()
-
-    @override_settings(PUBLIC_CHAT_GEMINI_DAILY_LIMIT=1)
-    def test_daily_gemini_limit_blocks_calls_after_the_configured_budget(self):
-        cache_key = f"chatbot:public-gemini:{timezone.localdate().isoformat()}"
-        cache.delete(cache_key)
-        try:
-            first = self.post({"message": "Do you have doctors who speak French?"})
-            second = self.post({"message": "Do you have doctors who speak French?"})
-        finally:
-            cache.delete(cache_key)
-
-        self.assertEqual(first.status_code, 200)
-        self.assertEqual(second.status_code, 200)
-        self.assertIn("AI chat usage limit", second.json()["reply"])
         self.assertEqual(self.generate.call_count, 1)
+
+    def test_patient_selected_translation_translates_chat_in_and_out_of_spanish(self):
+        patient = make_patient(provider=self.provider, preferred_language="Spanish")
+        self.client.force_login(patient.user)
+
+        with mock.patch(
+            "chatbot.views.gemini.translate_to_language",
+            side_effect=["What are your hours?", "Tenemos horario de atención."],
+        ) as translate:
+            response = self.post({"message": "¿Cuál es su horario?", "translate_chat": True})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["reply"], "Tenemos horario de atención.")
+        self.assertEqual(
+            translate.call_args_list,
+            [
+                mock.call("¿Cuál es su horario?", "English", actor_role="patient"),
+                mock.call(mock.ANY, "Spanish", actor_role="patient"),
+            ],
+        )
+
+    def test_patient_chat_translation_requires_an_active_translation_selection(self):
+        patient = make_patient(provider=self.provider, preferred_language="Spanish")
+        self.client.force_login(patient.user)
+
+        with mock.patch("chatbot.views.gemini.translate_to_language") as translate:
+            response = self.post({"message": "What are your hours?"})
+
+        self.assertEqual(response.status_code, 200)
+        translate.assert_not_called()
 
     def test_specialty_definitions_use_grounded_search_and_show_trusted_sources(self):
         examples = (

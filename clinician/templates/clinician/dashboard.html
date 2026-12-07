@@ -1,8 +1,7 @@
 {% extends "clinician/base.html" %}
 {% block title %}Today | Alderwick{% endblock %}
 {% block content %}
-<div class="page-header"><div><h1>{{ provider.short_name }}'s day</h1><p>{{ today|date:"l, F j" }} &middot; {{ panel_size }} patients in your panel</p></div></div>
-{% include "clinic/includes/daily_operations_brief.html" with operations_brief_description="Your week-ahead appointment calendar, unsigned notes, unread messages, and recent policy, provider, and insurance changes." operations_brief_empty_message="No unsigned notes or patient messages are awaiting your reply." %}
+<div class="page-header"><div><h1>Today</h1><p>{{ today|date:"l, F j" }} &middot; {{ panel_size }} patients in your panel</p></div><a class="btn btn-secondary" href="{% url 'clinician:schedule' %}">View schedule</a></div>
 <div class="grid grid-4" style="margin-bottom:18px">
   <div class="card stat stat-accent"><div class="label">Today's visits</div><div class="value">{{ todays|length }}</div></div>
   <a class="card card-link stat stat-warn" href="#notes"><div class="label">Notes to sign</div><div class="value">{{ drafts|length }}</div></a>
@@ -33,13 +32,22 @@
   </div>
   <aside class="stack">
     <div class="card">
+      <div class="card-header"><div><h2>Needs attention</h2><p class="muted">Open items to review today.</p></div></div>
+      <ul class="list">
+        {% if drafts %}<li><div><a class="title" href="#notes">Unsigned notes</a><div class="sub">{{ drafts|length }} waiting for your signature</div></div><span class="badge badge-warning">{{ drafts|length }}</span></li>{% endif %}
+        {% if awaiting_count %}<li><div><a class="title" href="{% url 'clinician:inbox' %}?status=open">Patient messages</a><div class="sub">{{ awaiting_count }} awaiting your reply</div></div><span class="badge badge-warning">{{ awaiting_count }}</span></li>{% endif %}
+        {% if abnormal_labs %}<li><div><a class="title" href="#results">Abnormal results</a><div class="sub">{{ abnormal_labs|length }} results to review</div></div><span class="badge badge-warning">{{ abnormal_labs|length }}</span></li>{% endif %}
+        {% if not drafts and not awaiting_count and not abnormal_labs %}<li class="empty">Nothing needs your attention right now.</li>{% endif %}
+      </ul>
+    </div>
+    <div class="card">
       <div class="card-header"><h3>Patient messages</h3><a href="{% url 'clinician:inbox' %}">Inbox</a></div>
       <ul class="list">
         {% for t in inbox %}<li><div><a class="title" href="{% url 'clinician:thread' t.pk %}">{{ t.subject }}</a>{% if t.staff_has_unread %} <span class="count">New</span>{% endif %}<div class="sub">{{ t.patient.full_name }} &middot; {{ t.updated_at|timesince }} ago</div></div></li>
         {% empty %}<li class="empty">Inbox is clear.</li>{% endfor %}
       </ul>
     </div>
-    <div class="card">
+    <div class="card" id="results">
       <div class="card-header"><h3>Abnormal results</h3></div>
       <ul class="list">
         {% for r in abnormal_labs %}<li><div><a class="title" href="{% url 'clinician:chart' r.patient.pk %}">{{ r.patient.full_name }}</a><div class="sub">{{ r.test_name }} {{ r.value }} {{ r.unit }} &middot; {{ r.collected_on|date:"M j" }}</div></div>{% status_badge r.flag r.get_flag_display %}</li>

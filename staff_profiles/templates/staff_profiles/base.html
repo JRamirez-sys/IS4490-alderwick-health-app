@@ -1,11 +1,17 @@
 {% extends "layouts/staff.html" %}
 {% block workspace_name %}Staff profiles{% endblock %}
 {% block sidebar %}
+{% if user.is_front_office %}
+{% include "frontdesk/_sidebar.html" with include_staff_profiles_link=True %}
+{% elif user.is_doctor %}
+{% include "clinician/_sidebar.html" with include_staff_profiles_link=True %}
+{% else %}
 <div class="nav-label">Profile management</div>
 <a class="nav-item {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'staff_profiles:dashboard' %}">Workspace</a>
 {% if user.role != 'ai_engineer' %}<a class="nav-item {% if request.resolver_match.url_name == 'availability' %}active{% endif %}" href="{% url 'staff_profiles:availability' %}">Availability</a>{% endif %}
 {% if user.is_superuser and user.role == 'admin' %}<a class="nav-item {% if request.resolver_match.url_name == 'employees' %}active{% endif %}" href="{% url 'staff_profiles:employees' %}">Staff accounts</a><a class="nav-item" href="{% url 'staff_profiles:archive_directory' %}">Archived records</a><a class="nav-item" href="{% url 'admin:index' %}">Django administration</a>{% endif %}
 <a class="nav-item" href="{% url 'accounts:home' %}">Role workspace</a>
+{% endif %}
 {% endblock %}
 {% block floating_assistant %}{% if user.is_front_office or user.is_doctor %}{% include "clinic/includes/staff_assistant_float.html" %}{% endif %}{% endblock %}
 

@@ -1,24 +1,25 @@
-<section class="card operations-brief">
-  <div class="operations-brief-intro">
+<section class="operations-brief">
+  <header class="card operations-brief-intro">
     <div>
-      <p class="operations-brief-kicker">Weekly operations</p>
-      <h2>Operations brief <span class="ai-badge">AI</span></h2>
+      <p class="operations-brief-kicker">Daily operations</p>
+      <h2>Organize your workday</h2>
       <p class="operations-brief-description">{{ operations_brief_description }}</p>
     </div>
     <form method="post" class="operations-brief-form">
       {% csrf_token %}
-      <button class="btn btn-accent" type="submit" name="action" value="generate_operations_brief" data-generate-operations-brief>Generate this week's brief</button>
+      <button class="btn btn-accent" type="submit" name="action" value="generate_operations_brief" data-generate-operations-brief>Refresh priorities</button>
     </form>
-  </div>
+  </header>
   {% if operations_brief != None %}
-  <section class="operations-brief-result" id="daily-operations-brief-result" aria-live="polite">
+  <div class="operations-brief-workspace" id="daily-operations-brief-result" aria-live="polite">
+  <section class="card operations-brief-result">
     <div class="operations-brief-result-header">
       <div>
         <span class="badge {% if operations_brief_ai_prioritized %}badge-success{% else %}badge-info{% endif %}">
-          {% if operations_brief_ai_prioritized %}AI-prioritized{% else %}Queue snapshot{% endif %}
+          {% if operations_brief_ai_prioritized %}Priority order{% else %}Queue snapshot{% endif %}
         </span>
         <p class="operations-brief-result-caption">
-          {% if operations_brief_ai_prioritized %}Suggested focus based on queue size and age.{% else %}Current workload; no AI ranking was applied.{% endif %}
+          {% if operations_brief_ai_prioritized %}Suggested focus based on queue size and age.{% else %}Current workload in standard queue order.{% endif %}
         </p>
       </div>
       <form method="post" class="operations-brief-clear-form">
@@ -27,9 +28,9 @@
       </form>
     </div>
     {% if operations_brief_error %}<p class="alert alert-warning" role="status">{{ operations_brief_error }}</p>{% endif %}
-    {% if operations_brief_summary %}
+    {% if operations_show_summary and operations_brief_summary %}
     <div class="operations-brief-summary">
-      <h3>AI-generated overview</h3>
+      <h3>Workload overview</h3>
       <p>{{ operations_brief_summary }}</p>
     </div>
     {% endif %}
@@ -57,14 +58,32 @@
           <span>{{ item.over_24h }} over 24 hours</span>
           <span>Oldest: {{ item.oldest_age_hours }}h</span>
         </div>
+        {% if operations_brief_front_office %}
+        <div class="operations-brief-actions">
+          {% if item.key == "appointment_requests" %}
+          <a href="{% url 'frontdesk:requests' %}?status=open">Review {{ item.count }} open requests</a>
+          {% elif item.key == "front_office_replies" %}
+          <a href="{% url 'frontdesk:messages' %}">Open patient messages</a>
+          {% elif item.key == "website_chat_requests" %}
+          <a href="{% url 'chatbot_staff:chat_requests' %}">Open website chat requests</a>
+          {% endif %}
+        </div>
+        {% endif %}
       </article>
       {% endfor %}
     </div>
     {% else %}
     <p class="operations-brief-empty" role="status">{{ operations_brief_empty_message }}</p>
     {% endif %}
-    <div class="operations-changes">
-      <h3>Recent policy, provider, insurance, and patient-directory changes</h3>
+    <p class="operations-brief-note">
+      {% if operations_brief_saved %}Saved for this signed-in session. Queue counts and recorded changes reflect generation time; generate a new brief to refresh.{% endif %}
+      Queue counts and priority suggestions use aggregate workload data only. Review each queue before taking action.
+    </p>
+  </section>
+  {% if operations_show_changes %}
+  <details class="card operations-changes">
+      <summary>Recent policy, provider, insurance, and directory changes</summary>
+      <div class="operations-changes-content">
       {% if operations_changes %}
       <ul class="operations-change-list">
         {% for change in operations_changes %}
@@ -83,22 +102,29 @@
       {% else %}
       <p class="operations-brief-empty">No recorded changes in the past 7 days.</p>
       {% endif %}
-    </div>
-    <p class="operations-brief-note">
-      {% if operations_brief_saved %}Saved for this signed-in session. Queue counts and recorded changes reflect generation time; generate a new brief to refresh.{% endif %}
-      AI receives aggregate counts only, never patient names, message contents, or clinical details. Review each queue before taking action.
-    </p>
-  </section>
+      </div>
+  </details>
   {% endif %}
-  <section class="operations-calendar" aria-labelledby="operations-calendar-heading">
+  </div>
+  {% endif %}
+  <section class="card operations-calendar" aria-labelledby="operations-calendar-heading">
     <div class="operations-calendar-header">
       <div>
-        <h3 id="operations-calendar-heading">Appointments this week</h3>
+        <h3 id="operations-calendar-heading">{{ operations_calendar_title|default:"Appointments this week" }}</h3>
         <p>Today and the next six days. Appointment details are shown only to staff authorized to view them.</p>
       </div>
     </div>
+    {% if operations_show_calendar_summary %}
+    <div class="operations-today-summary" aria-label="Today's appointment workload">
+      <span><strong>{{ operations_today_summary.total }}</strong> today</span>
+      <span><strong>{{ operations_today_summary.scheduled }}</strong> awaiting check-in</span>
+      <span><strong>{{ operations_today_summary.checked_in }}</strong> checked in</span>
+      <a href="{% url 'frontdesk:schedule' %}">Open schedule</a>
+    </div>
+    {% endif %}
     <div class="operations-calendar-days">
       {% for day in operations_calendar_days %}
+      {% if not operations_hide_empty_calendar_days or day.appointments %}
       <article class="operations-calendar-day">
         <h4>{{ day.date|date:"D, M j" }}</h4>
         {% for appointment in day.appointments %}
@@ -112,7 +138,11 @@
         <p class="operations-calendar-empty">No appointments.</p>
         {% endfor %}
       </article>
+      {% endif %}
       {% endfor %}
     </div>
+    {% if operations_hide_empty_calendar_days and not operations_has_upcoming_appointments %}
+    <p class="operations-calendar-empty">No upcoming appointments in the next seven days.</p>
+    {% endif %}
   </section>
 </section>
