@@ -16,9 +16,9 @@
   <form id="{{ prefix }}-form" class="assistant-form" data-assistant-form data-endpoint="{% url 'clinic:staff_assistant_chat' %}">
     {% csrf_token %}
     <div class="assistant-composer">
-      <div class="assistant-form-footer">
-        <span class="muted" data-assistant-patient>No patient selected</span>
-        <button type="button" class="btn btn-secondary" data-assistant-new-chat>New conversation</button>
+      <div class="assistant-context-bar">
+        <span class="muted" data-assistant-patient aria-live="polite">No patient selected</span>
+        <button type="button" class="btn btn-secondary assistant-new-chat" data-assistant-new-chat>New conversation</button>
       </div>
       {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<div class="field"><label for="{{ prefix }}-mode">Assistant mode</label><select class="input" id="{{ prefix }}-mode" data-assistant-mode><option value="auto">General reference</option><option value="records">Patient records (private)</option></select></div>{% endif %}
       <div class="field assistant-message-field">
@@ -36,8 +36,8 @@
         </button>
       </div>
     </div>
-    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, enter an exact full name or MRN. Patient selection uses a local authorized database lookup. In the fictional demo, subsequent record questions use Gemini with the selected synthetic record. Do not enter real patient data. AI-disabled servers reject conversational record requests instead of using scripted responses. Switch modes to clear the private record context.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
+    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<details class="assistant-disclaimer muted"><summary>Privacy and record safeguards</summary><p>Patient records mode supports conversational requests. Patient selection uses a local authorized database lookup. In the fictional demo, subsequent record questions use Gemini with the selected synthetic record. Do not enter real patient data. AI-disabled servers reject conversational record requests instead of using scripted responses. Switch modes to clear the private record context.</p><p>Do not include patient details in general reference questions. Medicine answers are not medical advice.</p></details>{% else %}<p class="assistant-disclaimer muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>{% endif %}
   </form>
 </section>
 {% endwith %}
-<script src="{% static 'js/staff_assistant.js' %}?v=20261208-3" defer></script>
+<script src="{% static 'js/staff_assistant.js' %}?v=20261208-4" defer></script>
