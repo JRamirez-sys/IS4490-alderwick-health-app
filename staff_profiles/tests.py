@@ -391,7 +391,7 @@ class WorkspaceTests(TestCase):
         result=self.natural("Open "+self.foreign.full_name)
         self.assertEqual(result.status_code,200)
         self.assertIn("No unique authorized patient",result.json()["answer"])
-        self.assertIn("Which patient",self.natural("Change phone to 555-0222").json()["answer"])
+        self.assertEqual(self.natural("Change phone to 555-0222").status_code,503)
 
     def test_natural_draft_and_sign(self):
         from clinic.testing import make_visit
@@ -458,6 +458,81 @@ class WorkspaceTests(TestCase):
         self.assertEqual(result.json()["response_engine"],"gemini")
         self.assertIn("Nothing has changed",result.json()["answer"])
         self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="latex").exists())
+
+    def test_initial_record_request_uses_model_and_resumes_after_patient_selection(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        first="i need to add an allergy to a patient"
+        responses=[
+            {"intent":"clarify","answer":"Of course. Which patient should I look up?"},
+            {"intent":"clarify","answer":"What allergy and reaction should I document?"},
+            {"intent":"propose","actions":[{"action":"allergy","record_id":None,"payload":{"substance":"Latex","severity":"mild","reaction":"rash"}}]},
+        ]
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=[json.dumps(x) for x in responses]) as model:
+            result=self.natural(first)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()["response_engine"],"gemini")
+            self.assertEqual(result.json()["answer"],responses[0]["answer"])
+            self.assertFalse(Proposal.objects.exists())
+            result=self.natural(self.patient.full_name)
+            self.assertEqual(result.json()["answer"],responses[1]["answer"])
+            result=self.natural("Latex, mild rash")
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()["response_engine"],"gemini")
+            self.assertIn("Nothing has changed",result.json()["answer"])
+            self.assertEqual(model.call_count,3)
+            first_input=json.loads(model.call_args_list[0].args[0])
+            self.assertIsNone(first_input["selected_patient"])
+            second_input=json.loads(model.call_args_list[1].args[0])
+            self.assertIsNotNone(second_input["selected_patient"])
+            self.assertIn(first,[m["content"] for m in second_input["conversation"]])
+            third_input=json.loads(model.call_args_list[2].args[0])
+            self.assertIn(first,[m["content"] for m in third_input["conversation"]])
+        self.assertNotIn("staff_record_pending",self.client.session)
+        self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="Latex").exists())
+        self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
+
+    def test_model_can_identify_patient_from_natural_first_request(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        responses=[
+            {"intent":"select_patient","patient_query":self.patient.full_name},
+            {"intent":"clarify","answer":"What allergy should I record?"},
+        ]
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=[json.dumps(x) for x in responses]) as model:
+            result=self.natural("I need to document an allergy for "+self.patient.full_name)
+        self.assertEqual(model.call_count,2)
+        self.assertEqual(result.json()["response_engine"],"gemini")
+        self.assertEqual(self.client.session["staff_record_patient"],self.patient.pk)
+        self.assertFalse(Proposal.objects.exists())
+
+    def test_model_selection_cannot_access_unauthorized_patient(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=json.dumps({"intent":"select_patient","patient_query":self.foreign.full_name})) as model:
+            result=self.natural("I need to document an allergy for "+self.foreign.full_name)
+        model.assert_called_once()
+        self.assertIn("No unique authorized patient",result.json()["answer"])
+        self.assertNotIn("staff_record_patient",self.client.session)
+        self.assertFalse(Proposal.objects.exists())
+
+    def test_initial_model_failure_is_explicit_not_scripted(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        from clinic import gemini
+        self.login(self.provider.user)
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=gemini.GeminiError("Unavailable")) as model:
+            result=self.natural("i need to add an allergy to a patient")
+        model.assert_called_once()
+        self.assertEqual(result.status_code,503)
+        self.assertEqual(result.json()["response_engine"],"error")
+        self.assertFalse(Proposal.objects.exists())
 
     def test_synthetic_doctor_read_followup_keeps_selected_patient(self):
         from unittest.mock import patch
