@@ -32,8 +32,8 @@
         </button>
       </div>
     </div>
-    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, enter an exact full name or MRN. The read-only local patient lookup searches only records you are authorized to view; it does not send patient data to Gemini. Switch modes to clear the private record context.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
+    {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<p class="muted">In Patient records mode, enter an exact full name or MRN. Patient selection uses a local authorized database lookup. In the fictional demo, subsequent record questions use Gemini with the selected synthetic record. Do not enter real patient data. AI-disabled servers reject conversational record requests instead of using scripted responses. Switch modes to clear the private record context.</p>{% endif %}<p class="muted">Do not include patient details in general reference questions. Medicine answers are not medical advice.</p>
   </form>
 </section>
 {% endwith %}
-<script src="{% static 'js/staff_assistant.js' %}?v=20261121-4" defer></script>
+<script src="{% static 'js/staff_assistant.js' %}?v=20261208-1" defer></script>

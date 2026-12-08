@@ -356,14 +356,25 @@ class WorkspaceTests(TestCase):
             self.assertEqual(result.status_code,200)
             model.assert_not_called()
  
-    def natural(self,text):
+    def natural(self,text,*,actions=None):
         import json
-        return self.client.post(reverse("clinic:staff_assistant_chat"),json.dumps({"mode":"records","messages":[{"role":"user","content":text}]}),content_type="application/json")
+        from unittest.mock import patch
+        from django.test import override_settings
+        def post():
+            return self.client.post(reverse("clinic:staff_assistant_chat"),json.dumps({"mode":"records","messages":[{"role":"user","content":text}]}),content_type="application/json")
+        if actions is None:
+            return post()
+        # Supply explicit model output in tests only; the production app has no command parser.
+        plan={"intent":"propose","actions":[{"action":action,"record_id":rid,"payload":payload} for action,rid,payload in actions]}
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=json.dumps(plan)) as model:
+            result=post()
+        model.assert_called_once()
+        return result
 
     def test_natural_doctor_and_patient_portal(self):
         self.login(self.provider.user)
         self.assertEqual(self.natural("Open "+self.patient.full_name).status_code,200)
-        result=self.natural("Please add a mild latex allergy with a rash")
+        result=self.natural("Please add a mild latex allergy with a rash",actions=[("allergy",None,{"substance":"latex","severity":"mild","reaction":"rash"})])
         self.assertEqual(result.status_code,200)
         self.assertFalse(Allergy.objects.filter(substance="latex").exists())
         path=result.json()["sources"][0]["url"]
@@ -374,9 +385,9 @@ class WorkspaceTests(TestCase):
     def test_natural_front_desk_and_scope(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural("Could you update the phone number to 555-0111")
+        result=self.natural("Could you update the phone number to 555-0111",actions=[("patient.edit",None,{"phone":"555-0111"})])
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
-        self.assertEqual(self.natural("Add a severe latex allergy").status_code,403)
+        self.assertEqual(self.natural("Add a severe latex allergy",actions=[("allergy",None,{"substance":"latex","severity":"severe"})]).status_code,403)
         result=self.natural("Open "+self.foreign.full_name)
         self.assertEqual(result.status_code,200)
         self.assertIn("No unique authorized patient",result.json()["answer"])
@@ -388,11 +399,11 @@ class WorkspaceTests(TestCase):
         note=make_visit(patient=self.patient,provider=self.provider,status=Visit.Status.DRAFT)
         self.login(self.provider.user)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural("Update patient instructions to Return for follow-up.")
+        result=self.natural("Update patient instructions to Return for follow-up.",actions=[("visit.draft",note.pk,{"patient_instructions":"Return for follow-up"})])
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
         note.refresh_from_db()
         self.assertEqual(note.patient_instructions,"Return for follow-up")
-        result=self.natural("Sign the visit note")
+        result=self.natural("Sign the visit note",actions=[("visit.sign",note.pk,{})])
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
         note.refresh_from_db()
         self.assertTrue(note.is_signed)
@@ -405,9 +416,12 @@ class WorkspaceTests(TestCase):
         self.login(self.provider.user)
         with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=False), patch("clinic.gemini.generate_text") as model:
             self.natural("Open "+self.patient.full_name)
-            self.natural("Add a mild latex allergy with rash")
-            self.natural("Something unrecognized")
+            for text in ("Add a mild latex allergy with rash","Something unrecognized"):
+                result=self.natural(text)
+                self.assertEqual(result.status_code,503)
+                self.assertEqual(result.json()["response_engine"],"disabled")
             model.assert_not_called()
+            self.assertFalse(Proposal.objects.exists())
 
     def test_natural_model_plan_still_requires_confirmation(self):
         from unittest.mock import patch
@@ -428,14 +442,22 @@ class WorkspaceTests(TestCase):
         self.login(self.provider.user)
         self.natural("Open "+self.patient.full_name)
         response='{"intent":"propose","actions":[{"action":"allergy","record_id":null,"payload":{"substance":"Latex","severity":"mild","reaction":"rash"}}]}'
-        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=response) as model, patch("staff_profiles.conversation.local_plan") as local:
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=response) as model:
             result=self.natural("Add a mild latex allergy with rash")
         self.assertEqual(result.status_code,200)
         model.assert_called_once()
-        local.assert_not_called()
         self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="Latex").exists())
         self.assertEqual(len(result.json()["sources"]),1)
         self.assertIn("Nothing has changed",result.json()["answer"])
+
+    def test_natural_record_verb_is_not_a_legacy_mrn_command(self):
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        result=self.natural("Record a mild latex allergy with rash",actions=[("allergy",None,{"substance":"latex","severity":"mild","reaction":"rash"})])
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["response_engine"],"gemini")
+        self.assertIn("Nothing has changed",result.json()["answer"])
+        self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="latex").exists())
 
     def test_synthetic_doctor_read_followup_keeps_selected_patient(self):
         from unittest.mock import patch
@@ -447,6 +469,7 @@ class WorkspaceTests(TestCase):
             result=self.natural("What allergies are documented")
         self.assertEqual(result.status_code,200)
         model.assert_called_once()
+        self.assertEqual(result.json()["response_engine"],"gemini")
         self.assertEqual(result.json()["answer"],"The authorized chart records SECRET-ALLERGY.")
         self.assertEqual(self.client.session["staff_record_patient"],self.patient.pk)
 
@@ -456,11 +479,10 @@ class WorkspaceTests(TestCase):
         from clinic import gemini
         self.login(self.provider.user)
         self.natural("Open "+self.patient.full_name)
-        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=gemini.GeminiError("Unavailable")) as model, patch("staff_profiles.conversation.local_plan") as local:
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=gemini.GeminiError("Unavailable")) as model:
             result=self.natural("Add a mild latex allergy with rash")
         self.assertEqual(result.status_code,503)
         model.assert_called_once()
-        local.assert_not_called()
         self.assertFalse(Proposal.objects.exists())
 
     def test_natural_model_cannot_bypass_role(self):
@@ -530,7 +552,7 @@ class WorkspaceTests(TestCase):
     def test_natural_combines_two_demographic_changes(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural("Change phone to 555-0134 and update email to fictional@example.com")
+        result=self.natural("Change phone to 555-0134 and update email to fictional@example.com",actions=[("patient.edit",None,{"phone":"555-0134"}),("patient.edit",None,{"email":"fictional@example.com"})])
         self.assertEqual(result.status_code,200)
         self.assertEqual(len(result.json()["sources"]),1)
         self.patient.refresh_from_db()
@@ -543,7 +565,7 @@ class WorkspaceTests(TestCase):
     def test_natural_conflicting_changes_do_not_stage(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        self.natural("Change phone to 555-0134 and update phone to 555-0135")
+        self.natural("Change phone to 555-0134 and update phone to 555-0135",actions=[("patient.edit",None,{"phone":"555-0134"}),("patient.edit",None,{"phone":"555-0135"})])
         self.assertFalse(Proposal.objects.exists())
 
 
@@ -580,7 +602,7 @@ class WorkspaceTests(TestCase):
     def test_archive_invalidates_prepared_patient_change(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural("Change phone to 555-0188")
+        result=self.natural("Change phone to 555-0188",actions=[("patient.edit",None,{"phone":"555-0188"})])
         path=result.json()["sources"][0]["url"]
         admin_client=Client()
         admin_client.force_login(self.admin)
@@ -592,8 +614,8 @@ class WorkspaceTests(TestCase):
     def test_two_proposals_for_same_record_do_not_overwrite_newer_values(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        first=self.natural("Change phone to 555-0181").json()["sources"][0]["url"]
-        second=self.natural("Change phone to 555-0182").json()["sources"][0]["url"]
+        first=self.natural("Change phone to 555-0181",actions=[("patient.edit",None,{"phone":"555-0181"})]).json()["sources"][0]["url"]
+        second=self.natural("Change phone to 555-0182",actions=[("patient.edit",None,{"phone":"555-0182"})]).json()["sources"][0]["url"]
         self.assertEqual(self.client.post(second,{"decision":"confirm"}).status_code,302)
         self.assertEqual(self.client.post(first,{"decision":"confirm"}).status_code,409)
         self.patient.refresh_from_db()
@@ -675,7 +697,7 @@ class WorkspaceTests(TestCase):
         note.sign(self.provider.user)
         self.login(self.provider.user)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural(f"Amend signed visit {note.pk} reason: correction; clinical addendum: internal text; patient addendum: follow-up instructions")
+        result=self.natural(f"Amend signed visit {note.pk} reason: correction; clinical addendum: internal text; patient addendum: follow-up instructions",actions=[("visit.amend",note.pk,{"reason":"correction","clinical_addendum":"internal text","patient_addendum":"follow-up instructions"})])
         self.assertEqual(result.status_code,200)
         self.assertEqual(len(result.json()["sources"]),1)
         self.assertFalse(VisitAmendment.objects.exists())
@@ -718,7 +740,7 @@ class WorkspaceTests(TestCase):
         from clinic.models import Visit
         self.login(self.provider.user)
         self.natural("Open "+self.patient.full_name)
-        result=self.natural("Create draft visit type: Follow-up; date: 2026-12-02T10:00:00-07:00; chief complaint: Fictional concern")
+        result=self.natural("Create draft visit type: Follow-up; date: 2026-12-02T10:00:00-07:00; chief complaint: Fictional concern",actions=[("visit.create",None,{"visit_type":"Follow-up","visit_date":"2026-12-02T10:00:00-07:00","chief_complaint":"Fictional concern"})])
         self.assertEqual(result.status_code,200)
         self.assertFalse(Visit.objects.filter(patient=self.patient).exists())
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
@@ -731,7 +753,7 @@ class WorkspaceTests(TestCase):
     def test_front_desk_cannot_create_clinical_draft_or_patient_via_chat(self):
         self.login(self.front)
         self.natural("Open "+self.patient.full_name)
-        self.assertEqual(self.natural("Create draft visit type: Follow-up; date: 2026-12-02T10:00:00-07:00").status_code,403)
+        self.assertEqual(self.natural("Create draft visit type: Follow-up; date: 2026-12-02T10:00:00-07:00",actions=[("visit.create",None,{"visit_type":"Follow-up","visit_date":"2026-12-02T10:00:00-07:00","chief_complaint":""})]).status_code,403)
         self.assertEqual(self.natural("Register patient first name: Fictional; last name: Newpatient; date of birth: 1990-01-01; sex: X").status_code,403)
         self.assertFalse(Proposal.objects.exists())
 

@@ -20,15 +20,13 @@ from .record_chat import PREFIX
 KEY="staff_record_patient"
 SLOTS_KEY="staff_record_slots"
 PRIVATE_KEY="staff_record_private"
-INTENT=re.compile(r"\b(?:pull up|(?:create|register|open|select) patient\b|create draft visit\b|amend signed visit\b|patient (?:chart|profile|record)|mrn|(?:add|change|update|correct|set|cancel|book|reschedule|sign|discontinue)\b.{0,60}\b(?:allergy|medication|condition|lab result|phone|email|insurance|appointment|visit note|patient instructions))\b",re.I)
+INTENT=re.compile(r"\b(?:pull up|(?:create|register|open|select) patient\b|create draft visit\b|amend signed visit\b|patient (?:chart|profile|record)|mrn|(?:add|record|document|change|update|correct|set|cancel|book|reschedule|sign|discontinue)\b.{0,60}\b(?:allergy|medication|condition|lab result|phone|email|insurance|appointment|visit note|patient instructions))\b",re.I)
 PRIVATE_LOOKUP=re.compile(r"^(?:please\s+)?(?:open|find|look up|select|switch to|pull up)\s+\S|^(?:for|regarding)\s+[^,]+,\s*\S",re.I)
 def private_intent(text):
     return bool(INTENT.search(text) or PRIVATE_LOOKUP.search(text))
 
-ALIASES={"phone number":"phone","phone":"phone","email address":"email","email":"email","preferred name":"preferred_name","first name":"first_name","last name":"last_name","date of birth":"date_of_birth","address":"address_line","city":"city","state":"state","zip":"postal_code","postal code":"postal_code","preferred language":"preferred_language","insurance member id":"insurance_member_id","insurance plan":"insurance_plan","insurance":"insurance_plan","emergency contact phone":"emergency_contact_phone","emergency contact name":"emergency_contact_name"}
-FIELDS="|".join(re.escape(x) for x in sorted(ALIASES,key=len,reverse=True))
 def reply(answer,links=()):
-    return JsonResponse({"answer":answer,"sources":[{"title":t,"url":u} for t,u in links],"record_mode":True})
+    return JsonResponse({"answer":answer,"sources":[{"title":t,"url":u} for t,u in links],"record_mode":True,"response_engine":"database"})
 def profile_link(p):
     return ("Open patient profile",reverse("staff_profiles:patient",args=[p.pk]))
 def resolve(request,query):
@@ -54,77 +52,6 @@ def summary(request,p):
     return reply("\n".join(lines),[profile_link(p)])
 def proposed(action,payload,record_id=None):
     return {"intent":"propose","actions":[{"action":action,"payload":payload,"record_id":record_id}]}
-def local_plan(request,p,text):
-    t=re.sub(r"^(?:please\s+|could you\s+|can you\s+|I need you to\s+)+","",text.strip(),flags=re.I).rstrip(".")
-    if not re.match(r"(?:amend signed visit|create draft visit)\s",t,re.I) and re.search(r";|\band\s+(?:add|change|update|set|correct|cancel|book|reschedule|sign|edit)\b",t,re.I):return None
-    if re.fullmatch(r"(?:show(?: me)?|open|review|display)(?:\s+(?:the|their|his|her))?\s+(?:profile|chart|records?|allergies|medications|conditions|health summary)",t,re.I):return {"intent":"read"}
-    m=re.fullmatch(r"(?:change|update|set|correct)\s+(?:the\s+)?("+FIELDS+r")\s+(?:to|as)\s+(.+)",t,re.I)
-    if m:
-        field=ALIASES[m[1].lower()];value=m[2].strip()
-        if field=="insurance_plan":
-            rows=list(InsurancePlan.objects.filter(name__iexact=value,is_active=True)[:2])
-            if len(rows)!=1:return {"intent":"clarify"}
-            value=rows[0].pk
-        return proposed("patient.edit",{field:value})
-    m=re.fullmatch(r"(?:add|record|document)\s+(?:an?\s+)?(mild|moderate|severe)\s+(.+?)\s+allergy(?:\s+(?:with|causing)\s+(?:a\s+)?(.+))?",t,re.I)
-    if m:return proposed("allergy",{"substance":m[2],"severity":m[1].lower(),"reaction":m[3] or ""})
-    m=re.fullmatch(r"(?:add|record|document)\s+(?:an?\s+)?allergy\s+to\s+(.+?)\s+(?:as|severity)\s+(mild|moderate|severe)(?:\s+(?:with|causing)\s+(.+))?",t,re.I)
-    if m:return proposed("allergy",{"substance":m[1],"severity":m[2].lower(),"reaction":m[3] or ""})
-    m=re.fullmatch(r"(?:add|record|document)\s+(?:an?\s+)?(?:active\s+)?(?:condition|diagnosis)\s*[: ]\s*(.+)",t,re.I)
-    if m:return proposed("condition",{"description":m[1],"status":"active"})
-    m=re.fullmatch(r"(?:add|record|document)\s+(?:the\s+)?medication\s+(.+?)\s+(\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|units?))\s+(?:by\s+)?(oral|mouth|orally|intravenous|intramuscular|subcutaneous|topical|inhaled|sublingual|rectal)\s+(.+)",t,re.I)
-    if m:
-        route="Oral" if m[3].lower() in ("oral","mouth","orally") else m[3]
-        return proposed("medication",{"name":m[1],"dose":m[2],"route":route,"frequency":m[4],"is_active":True})
-    m=re.fullmatch(r"(?:change|update|correct)\s+(?:the\s+)?(?:medication\s+)?(.+?)\s+(dose|frequency|route|instructions)\s+to\s+(.+)",t,re.I)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.medications.filter(name__iexact=m[1],is_active=True)[:2])
-        if len(rows)==1:return proposed("medication",{m[2].lower():m[3]},rows[0].pk)
-    m=re.fullmatch(r"(?:change|update|correct)\s+(?:the\s+)?(.+?)\s+allergy\s+(severity|reaction)\s+to\s+(.+)",t,re.I)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.allergies.filter(substance__iexact=m[1])[:2])
-        if len(rows)==1:return proposed("allergy",{m[2].lower():m[3]},rows[0].pk)
-    m=re.fullmatch(r"(?:add|record|document)\s+(?:the\s+)?lab result\s+(.+?)\s*:\s*(.+?)\s*,\s*unit\s+(.+?)\s*,\s*collected\s+(\d{4}-\d{2}-\d{2})\s*,\s*(normal|high|low|abnormal)",t,re.I)
-    if m:return proposed("lab",{"test_name":m[1],"value":m[2],"unit":m[3],"collected_on":m[4],"flag":m[5].lower()})
-    m=re.fullmatch(r"(?:correct|change|update)\s+(?:the\s+)?(.+?)\s+lab result\s+to\s+(.+?)\s*,\s*(normal|high|low|abnormal)",t,re.I)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.lab_results.filter(test_name__iexact=m[1])[:2])
-        if len(rows)==1:return proposed("lab",{"value":m[2],"flag":m[3].lower()},rows[0].pk)
-    m=re.fullmatch(r"(?:resolve|mark as resolved)\s+(?:the\s+)?(?:condition\s+)?(.+)",t,re.I)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.problems.filter(description__iexact=m[1])[:2])
-        if len(rows)==1:return proposed("condition",{"status":"resolved","resolved_date":timezone.localdate().isoformat()},rows[0].pk)
-    m=re.fullmatch(r"(?:discontinue|stop|mark inactive)\s+(?:the\s+)?(?:medication\s+)?(.+)",t,re.I)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.medications.filter(name__iexact=m[1],is_active=True)[:2])
-        if len(rows)==1:return proposed("medication",{"is_active":False,"end_date":timezone.localdate().isoformat()},rows[0].pk)
-    if re.fullmatch(r"(?:show|find|check)(?:\s+me)?\s+(?:appointment\s+)?availability",t,re.I):return {"intent":"availability"}
-    if re.fullmatch(r"cancel\s+(?:the\s+)?(?:next|upcoming)\s+appointment",t,re.I):
-        rows=list(services.appointment_scope(request).filter(patient=p,status="scheduled",start__gt=timezone.now()).order_by("start")[:1])
-        if rows:return proposed("appointment.cancel",{},rows[0].pk)
-    m=re.fullmatch(r"(?:update|set|change)\s+(?:the\s+)?(assessment|plan|patient instructions|subjective|objective)\s+to\s+(.+)",t,re.I|re.S)
-    if m:
-        require(request,"clinical.edit")
-        rows=list(p.visits.filter(provider__user=request.user,status=Visit.Status.DRAFT)[:2])
-        if len(rows)==1:return proposed("visit.draft",{m[1].lower().replace(" ","_"):m[2]},rows[0].pk)
-    m=re.fullmatch(r"create draft visit\s+type:\s*(.+?)\s*;\s*date:\s*(.+?)(?:\s*;\s*chief complaint:\s*(.+))?",t,re.I|re.S)
-    if m:
-        require(request,"clinical.edit")
-        return proposed("visit.create",{"visit_type":m[1],"visit_date":m[2],"chief_complaint":m[3] or ""})
-    m=re.fullmatch(r"amend signed visit\s+(\d+)\s+reason:\s*(.+?)\s*;\s*clinical addendum:\s*(.+?)(?:\s*;\s*patient addendum:\s*(.+))?",t,re.I|re.S)
-    if m:
-        require(request,"clinical.edit")
-        return proposed("visit.amend",{"reason":m[2],"clinical_addendum":m[3],"patient_addendum":m[4] or ""},int(m[1]))
-    if re.fullmatch(r"sign\s+(?:the\s+)?(?:draft|visit note|note)",t,re.I):
-        require(request,"clinical.edit")
-        rows=list(p.visits.filter(provider__user=request.user,status=Visit.Status.DRAFT)[:2])
-        if len(rows)==1:return proposed("visit.sign",{},rows[0].pk)
-    return None
 def model_plan(request,p,text):
     # External model only when explicitly enabled for synthetic sandbox data.
     if not getattr(settings,"ALDERWICK_SYNTHETIC_RECORD_CHAT",False):
@@ -305,27 +232,24 @@ def dispatch_conversation(request,payload):
         p=patient_for(request,pid)
     scheduling=schedule_options(request,p,text)
     if scheduling is not None:return scheduling
-    if getattr(settings,"ALDERWICK_SYNTHETIC_RECORD_CHAT",False):
-        # In the synthetic demo, Gemini is the sole natural-language planner.
-        # Do not silently substitute regex commands when the AI is unavailable.
-        from clinic import gemini
-        try:
-            plan=gemini.run_agent_turn(
-                "Employee record assistant",
-                lambda: model_plan(request,p,text),
-                operation="staff_policy_assistant",
-                mode="records",
-                actor_role=user.role,
-            )
-        except gemini.GeminiError:
-            return JsonResponse({"error":"The record AI is unavailable. Check the Gemini configuration or try again. No changes were prepared.","record_mode":True},status=503)
-        return execute(request,p,plan)
-    # Explicit local-only mode remains available for non-synthetic deployments.
-    plan=local_plan(request,p,text)
-    if plan is None:
-        parts=re.split(r";\s*|\band\s+(?=(?:add|change|update|set|correct|cancel|book|reschedule|sign|edit)\b)",text,flags=re.I)
-        if 1<len(parts)<=8:
-            plans=[local_plan(request,p,part) for part in parts]
-            if all(isinstance(item,dict) and item.get("intent")=="propose" for item in plans):
-                plan={"intent":"propose","actions":[a for item in plans for a in item["actions"]]}
-    return execute(request,p,plan)
+    # Fail closed: natural-language record interpretation is never scripted.
+    if not getattr(settings,"ALDERWICK_SYNTHETIC_RECORD_CHAT",False):
+        return JsonResponse({
+            "error":"Record AI is disabled in this server. For the fictional demo only, start with ALDERWICK_SYNTHETIC_RECORD_CHAT=1. No changes were prepared.",
+            "record_mode":True,"response_engine":"disabled",
+        },status=503)
+    from clinic import gemini
+    try:
+        plan=gemini.run_agent_turn(
+            "Employee record assistant",
+            lambda: model_plan(request,p,text),
+            operation="staff_policy_assistant",
+            mode="records",
+            actor_role=user.role,
+        )
+    except gemini.GeminiError:
+        return JsonResponse({"error":"Gemini could not complete this request. Check the Gemini connection and approved model. No changes were prepared.","record_mode":True,"response_engine":"error"},status=503)
+    response=execute(request,p,plan)
+    body=json.loads(response.content)
+    body["response_engine"]="gemini"
+    return JsonResponse(body,status=response.status_code)
