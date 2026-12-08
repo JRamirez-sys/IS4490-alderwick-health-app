@@ -22,6 +22,7 @@
     }
     newChat?.addEventListener("click", () => {
       resetChat();
+      addMessage("assistant", "How can I help? Tell me what you would like to do.");
       input.focus();
     });
     const mode = widget.querySelector("[data-assistant-mode]");
