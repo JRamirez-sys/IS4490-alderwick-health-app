@@ -550,6 +550,31 @@ class WorkspaceTests(TestCase):
         self.assertNotIn("staff_record_patient",self.client.session)
         self.assertFalse(Proposal.objects.exists())
 
+    def test_allergy_conversational_severity_and_relative_date(self):
+        import datetime
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        replies=[
+            {"intent":"clarify","answer":"What reaction, severity and date should I record for the tree nut allergy?"},
+            {"intent":"propose","actions":[{"action":"allergy","record_id":None,"payload":{"substance":"tree nut","reaction":"rash","severity":"medium","recorded_on":"yesterday"}}]},
+        ]
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=[json.dumps(x) for x in replies]):
+            self.natural("Add a tree nut allergy")
+            result=self.natural("rash, medium, and yesterday")
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["response_engine"],"gemini")
+        proposal=Proposal.objects.get()
+        self.assertEqual(proposal.payload["severity"],"moderate")
+        self.assertEqual(proposal.payload["recorded_on"],(timezone.localdate()-datetime.timedelta(days=1)).isoformat())
+        self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="tree nut").exists())
+        self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
+        allergy=Allergy.objects.get(patient=self.patient,substance="tree nut")
+        self.assertEqual(allergy.severity,"moderate")
+        self.assertEqual(allergy.reaction,"rash")
+
     def test_initial_model_failure_is_explicit_not_scripted(self):
         from unittest.mock import patch
         from django.test import override_settings
