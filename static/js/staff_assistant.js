@@ -109,8 +109,14 @@
           },
           body: JSON.stringify({ mode: selectedMode, messages: requestMessages }),
         });
+        if (response.redirected || !(response.headers.get("content-type") || "").includes("application/json")) {
+          if (response.redirected || response.status === 401 || response.status === 403) {
+            throw new Error("Your session may have expired or access was denied. Refresh or sign in again before retrying.");
+          }
+          throw new Error("The server returned an unexpected response (HTTP " + response.status + "). Check the server terminal before retrying.");
+        }
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "The assistant could not complete that request.");
+        if (!response.ok) throw new Error(result.error || result.answer || "The assistant could not complete that request.");
 
         if (result.record_mode && mode) { mode.value = "records"; previousMode = "records"; conversation.length = 0; }
         if (selectedMode !== "medicine" && selectedMode !== "records" && !result.record_mode) {
