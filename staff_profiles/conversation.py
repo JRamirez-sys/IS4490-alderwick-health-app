@@ -21,6 +21,11 @@ KEY="staff_record_patient"
 SLOTS_KEY="staff_record_slots"
 PRIVATE_KEY="staff_record_private"
 PENDING_KEY="staff_record_pending"
+THREAD_KEY="staff_record_thread"
+
+def clear_context(request):
+    for key in (KEY,SLOTS_KEY,PRIVATE_KEY,PENDING_KEY):
+        request.session.pop(key,None)
 INTENT=re.compile(r"\b(?:pull up|(?:create|register|open|select) patient\b|create draft visit\b|amend signed visit\b|patient (?:chart|profile|record)|mrn|(?:add|record|document|change|update|correct|set|cancel|book|reschedule|sign|discontinue)\b.{0,60}\b(?:allergy|medication|condition|lab result|phone|email|insurance|appointment|visit note|patient instructions))\b",re.I)
 PRIVATE_LOOKUP=re.compile(r"^(?:please\s+)?(?:open|find|look up|select|switch to|pull up)\s+\S|^(?:for|regarding)\s+[^,]+,\s*\S",re.I)
 def private_intent(text):
@@ -64,7 +69,10 @@ def summary(request,p):
         lines.append("Recent lab results: "+(", ".join(str(x["test_name"])+": "+str(x["value"])+" "+str(x["unit"] or "") for x in snap["labs"][:5]) or "None recorded"))
         lines.append("Recent visits: "+(", ".join(str(x["id"])+" ("+str(x["status"])+", "+str(x["visit_date"])+")" for x in snap["visits"][:5]) or "None recorded"))
     lines.append("Upcoming or recent appointments: "+(", ".join(str(x["start"])+" ("+str(x["status"])+")" for x in snap["appointments"][:5]) or "None recorded"))
-    return reply("\n".join(lines),[profile_link(p)])
+    response=reply("\n".join(lines),[profile_link(p)])
+    body=json.loads(response.content)
+    body["selected_patient"]={"name":p.display_name,"mrn":p.mrn}
+    return JsonResponse(body)
 def proposed(action,payload,record_id=None):
     return {"intent":"propose","actions":[{"action":action,"payload":payload,"record_id":record_id}]}
 def model_plan(request,p,text):
@@ -218,6 +226,15 @@ def dispatch_conversation(request,payload):
     text=last["content"].strip()
     if PREFIX.match(text):return None
     mode=payload.get("mode")
+    thread=payload.get("conversation_id")
+    if thread is not None:
+        if not isinstance(thread,str) or not re.fullmatch(r"[a-f0-9-]{36}",thread):
+            return JsonResponse({"error":"Invalid conversation identifier."},status=400)
+        if request.session.get(THREAD_KEY)!=thread:
+            # A fresh widget or explicit new conversation cannot inherit an old chart.
+            # Do not reuse a prior private transcript in a new widget.
+            clear_context(request)
+            request.session[THREAD_KEY]=thread
     history_private=any(isinstance(m,dict) and m.get("role")=="user" and isinstance(m.get("content"),str) and private_intent(m["content"]) for m in messages[:-1])
     private_session=bool(request.session.get(PRIVATE_KEY) or request.session.get(KEY))
     if mode not in ("records", "auto") and (private_intent(text) or history_private or private_session):
@@ -228,10 +245,7 @@ def dispatch_conversation(request,payload):
     request.session[PRIVATE_KEY]=True
     if len(text)>4000:return JsonResponse({"error":"Record request too long."},status=400)
     if re.fullmatch(r"(?:clear|reset|close)(?:\s+(?:patient|record|chart|conversation))?",text,re.I):
-        request.session.pop(KEY,None)
-        request.session.pop(SLOTS_KEY,None)
-        request.session.pop(PRIVATE_KEY,None)
-        request.session.pop(PENDING_KEY,None)
+        clear_context(request)
         return reply("Patient context cleared. Which patient should I open?")
     ai_enabled=getattr(settings,"ALDERWICK_SYNTHETIC_RECORD_CHAT",False)
     # An exact authorized name or MRN is a database operation, not an AI answer.
@@ -321,4 +335,11 @@ def dispatch_conversation(request,payload):
             remember_context(request,p,pending_context(request,p)+[{"role":"user","content":text}])
     body=json.loads(response.content)
     body["response_engine"]="gemini"
+    if p is not None:
+        body["selected_patient"]={"name":p.display_name,"mrn":p.mrn}
+    if thread is not None and response.status_code<400 and plan["intent"]=="propose" and body.get("sources") and any("/staff/profiles/confirm/" in source.get("url","") for source in body["sources"]):
+        # Confirmation URLs remain session-bound; the next conversational task
+        # must independently identify its patient.
+        clear_context(request)
+        body["patient_context_cleared"]=True
     return JsonResponse(body,status=response.status_code)
