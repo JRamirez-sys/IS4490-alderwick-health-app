@@ -3,7 +3,8 @@
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "containerEnv": {
     "PYTHONUNBUFFERED": "1",
-    "GOOGLE_GENAI_USE_VERTEXAI": "true"
+    "GOOGLE_GENAI_USE_VERTEXAI": "true",
+    "ALDERWICK_SYNTHETIC_RECORD_CHAT": "1"
   },
   "secrets": {
     "GEMINI_API_KEY": {
