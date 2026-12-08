@@ -266,9 +266,16 @@ def dispatch_conversation(request,payload):
         request.session.pop(PRIVATE_KEY,None)
         return reply("Patient context cleared. Which patient should I open?")
     # A selected patient must not be replaced by an ordinary alphabetic question.
-    if mode == "records" and not request.session.get(KEY) and is_exact_patient_lookup(text):
-        p,error=select(request,text)
-        return error if error is not None else summary(request,p)
+    # Repeating the selected patient\'s exact name or MRN remains a local lookup.
+    if mode == "records" and is_exact_patient_lookup(text):
+        selected_id=request.session.get(KEY)
+        if not selected_id:
+            p,error=select(request,text)
+            return error if error is not None else summary(request,p)
+        selected=patient_for(request,selected_id)
+        if text.casefold() in (selected.full_name.casefold(),selected.mrn.casefold()):
+            p,error=select(request,text)
+            return error if error is not None else summary(request,p)
     registration=re.fullmatch(r"(?:create|register) patient\s+first name:\s*([^;]+)\s*;\s*last name:\s*([^;]+)\s*;\s*date of birth:\s*(\d{4}-\d{2}-\d{2})\s*;\s*sex:\s*(F|M|X)(?:\s*;\s*phone:\s*([^;]+))?",text,re.I)
     if registration:
         require(request,"patient.create")
