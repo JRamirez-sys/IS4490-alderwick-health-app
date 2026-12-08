@@ -422,6 +422,47 @@ class WorkspaceTests(TestCase):
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
         self.assertTrue(Allergy.objects.filter(substance="Latex",patient=self.patient).exists())
 
+    def test_synthetic_doctor_uses_model_even_for_simple_instruction(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        response='{"intent":"propose","actions":[{"action":"allergy","record_id":null,"payload":{"substance":"Latex","severity":"mild","reaction":"rash"}}]}'
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=response) as model, patch("staff_profiles.conversation.local_plan") as local:
+            result=self.natural("Add a mild latex allergy with rash")
+        self.assertEqual(result.status_code,200)
+        model.assert_called_once()
+        local.assert_not_called()
+        self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="Latex").exists())
+        self.assertEqual(len(result.json()["sources"]),1)
+        self.assertIn("Nothing has changed",result.json()["answer"])
+
+    def test_synthetic_doctor_read_followup_keeps_selected_patient(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        response='{"intent":"read","answer":"The authorized chart records SECRET-ALLERGY.","actions":[]}'
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=response) as model:
+            result=self.natural("What allergies are documented")
+        self.assertEqual(result.status_code,200)
+        model.assert_called_once()
+        self.assertEqual(result.json()["answer"],"The authorized chart records SECRET-ALLERGY.")
+        self.assertEqual(self.client.session["staff_record_patient"],self.patient.pk)
+
+    def test_synthetic_model_failure_does_not_use_regex_or_stage(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+        from clinic import gemini
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=gemini.GeminiError("Unavailable")) as model, patch("staff_profiles.conversation.local_plan") as local:
+            result=self.natural("Add a mild latex allergy with rash")
+        self.assertEqual(result.status_code,503)
+        model.assert_called_once()
+        local.assert_not_called()
+        self.assertFalse(Proposal.objects.exists())
+
     def test_natural_model_cannot_bypass_role(self):
         from unittest.mock import patch
         from django.test import override_settings
