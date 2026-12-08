@@ -24,7 +24,27 @@ def main():
     engineer=make_user(User.Role.AI_ENGINEER)
     patient=make_patient(provider=provider,primary_office=office,first_name="Michael",last_name="Anderson")
     out=Path("browser-screenshots");out.mkdir(exist_ok=True)
-    server=subprocess.Popen([sys.executable,"manage.py","runserver","127.0.0.1:8123","--noreload","--settings=staff_profiles.settings"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    # Only this isolated browser test substitutes Gemini's external network call.
+    # The real view, model dispatch, permissions and confirmation code still run.
+    test_server = """
+import os
+import json
+from unittest.mock import patch
+os.environ["ALDERWICK_SYNTHETIC_RECORD_CHAT"]="1"
+from django.core.management import execute_from_command_line
+def fake_gemini(prompt, **kwargs):
+    command=json.loads(prompt)["request"]
+    plans={
+        "Add a mild latex allergy with rash": {"action":"allergy","record_id":None,"payload":{"substance":"latex","severity":"mild","reaction":"rash"}},
+        "Update phone number to 555-0199": {"action":"patient.edit","record_id":None,"payload":{"phone":"555-0199"}},
+    }
+    if command not in plans:
+        raise AssertionError("Unexpected browser test model request")
+    return json.dumps({"intent":"propose","actions":[plans[command]]})
+with patch("clinic.gemini.generate_text",side_effect=fake_gemini):
+    execute_from_command_line(["manage.py","runserver","127.0.0.1:8123","--noreload","--settings=staff_profiles.settings"])
+"""
+    server=subprocess.Popen([sys.executable,"-c",test_server],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     base="http://127.0.0.1:8123"
     def allergy_exists():
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -58,7 +78,8 @@ def main():
             page.goto(base+"/staff/assistant/")
             page.locator("[data-assistant-mode]").select_option("records")
             assert chat(page,"Open Michael Anderson").ok
-            assert chat(page,"Add a mild latex allergy with rash").ok
+            response=chat(page,"Add a mild latex allergy with rash")
+            assert response.ok and response.json()["response_engine"]=="gemini"
             expect(page.get_by_text("Nothing has changed.",exact=False)).to_be_visible()
             assert not allergy_exists()
             page.screenshot(path=str(out/"01-doctor-chat.png"),full_page=True)
@@ -73,7 +94,8 @@ def main():
             page.goto(base+"/staff/assistant/")
             page.locator("[data-assistant-mode]").select_option("records")
             assert chat(page,"Open Michael Anderson").ok
-            assert chat(page,"Update phone number to 555-0199").ok
+            response=chat(page,"Update phone number to 555-0199")
+            assert response.ok and response.json()["response_engine"]=="gemini"
             page.screenshot(path=str(out/"03-front-desk-chat.png"),full_page=True)
             page.get_by_role("link",name="Review and confirm patient edit",exact=False).click()
             page.screenshot(path=str(out/"04-administrative-confirmation.png"),full_page=True)
