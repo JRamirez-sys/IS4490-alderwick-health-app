@@ -450,6 +450,15 @@ class WorkspaceTests(TestCase):
         self.assertEqual(len(result.json()["sources"]),1)
         self.assertIn("Nothing has changed",result.json()["answer"])
 
+    def test_natural_record_verb_is_not_a_legacy_mrn_command(self):
+        self.login(self.provider.user)
+        self.natural("Open "+self.patient.full_name)
+        result=self.natural("Record a mild latex allergy with rash",actions=[("allergy",None,{"substance":"latex","severity":"mild","reaction":"rash"})])
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["response_engine"],"gemini")
+        self.assertIn("Nothing has changed",result.json()["answer"])
+        self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="latex").exists())
+
     def test_synthetic_doctor_read_followup_keeps_selected_patient(self):
         from unittest.mock import patch
         from django.test import override_settings
