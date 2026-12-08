@@ -20,7 +20,7 @@ from .record_chat import PREFIX
 KEY="staff_record_patient"
 SLOTS_KEY="staff_record_slots"
 PRIVATE_KEY="staff_record_private"
-INTENT=re.compile(r"\b(?:pull up|(?:create|register|open|select) patient\b|create draft visit\b|amend signed visit\b|patient (?:chart|profile|record)|mrn|(?:add|change|update|correct|set|cancel|book|reschedule|sign|discontinue)\b.{0,60}\b(?:allergy|medication|condition|lab result|phone|email|insurance|appointment|visit note|patient instructions))\b",re.I)
+INTENT=re.compile(r"\b(?:pull up|(?:create|register|open|select) patient\b|create draft visit\b|amend signed visit\b|patient (?:chart|profile|record)|mrn|(?:add|record|document|change|update|correct|set|cancel|book|reschedule|sign|discontinue)\b.{0,60}\b(?:allergy|medication|condition|lab result|phone|email|insurance|appointment|visit note|patient instructions))\b",re.I)
 PRIVATE_LOOKUP=re.compile(r"^(?:please\s+)?(?:open|find|look up|select|switch to|pull up)\s+\S|^(?:for|regarding)\s+[^,]+,\s*\S",re.I)
 def private_intent(text):
     return bool(INTENT.search(text) or PRIVATE_LOOKUP.search(text))
