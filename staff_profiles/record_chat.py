@@ -1,4 +1,4 @@
-"""Local staff-chat adapter. Record turns never call the external model."""
+"""Explicit legacy MRN command protocol; natural-language record turns use the AI dispatcher."""
 import json
 import re
 from django.http import JsonResponse
@@ -8,7 +8,7 @@ from accounts.models import User
 from . import services
 from .permissions import require, patient_scope, deny
 
-PREFIX = re.compile(r"^record(?:\s|$)", re.I)
+PREFIX = re.compile(r"^record\s+(?=[A-Za-z0-9-]*\d)[A-Za-z][A-Za-z0-9-]{2,19}(?:\s|$)", re.I)
 COMMAND = re.compile(r"^record\s+(\S+)\s+(.+)$", re.I | re.S)
 UPDATE = re.compile(r"^(?:change|update|set)\s+(.+?)\s+to\s+(.+)$", re.I | re.S)
 ALIASES = {"phone": "phone", "phone number": "phone", "email": "email",
@@ -20,7 +20,7 @@ HELP = ("Use record MRN show; record MRN change phone to VALUE; "
         "Use the exact MRN. Every change requires human browser confirmation.")
 
 def response(answer, links=()):
-    return JsonResponse({"answer": answer, "sources": [{"title": title, "url": url} for title,url in links], "record_mode": True})
+    return JsonResponse({"answer": answer, "sources": [{"title": title, "url": url} for title,url in links], "record_mode": True, "response_engine": "database"})
 
 def dispatch_legacy(request, payload):
     if not isinstance(payload, dict):
