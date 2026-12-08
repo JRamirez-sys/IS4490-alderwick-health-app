@@ -220,14 +220,16 @@ def dispatch_conversation(request,payload):
     ai_enabled=getattr(settings,"ALDERWICK_SYNTHETIC_RECORD_CHAT",False)
     # An exact authorized name or MRN is a database operation, not an AI answer.
     # Other text, even before a patient is selected, reaches Gemini.
+    resumed_lookup=False
     if mode == "records" and is_exact_patient_lookup(text):
         selected_id=request.session.get(KEY)
         if not selected_id:
             rows=resolve(request,text)
-            if rows or not ai_enabled:
+            if rows or (not ai_enabled and not private_intent(text)):
                 p,error=select(request,text,resume=ai_enabled,rows=rows)
                 if error is not None:return error
                 if not pending_context(request,p):return summary(request,p)
+                resumed_lookup=True
         else:
             selected=patient_for(request,selected_id)
             if text.casefold() in (selected.full_name.casefold(),selected.mrn.casefold()):
@@ -248,7 +250,7 @@ def dispatch_conversation(request,payload):
             return reply("The new patient details could not be validated. No record was created.")
         return reply("Review the proposed new patient, including default state and language. Nothing has changed.",[("Review and confirm patient registration",staged["confirmation_path"])])
     lookup=re.fullmatch(r"(?:please\s+)?(?:pull up|open|find|look up|select|switch to)\s+(?:the\s+)?(?:patient\s+)?(.+?)(?:'s (?:profile|chart|record)|\s+(?:profile|chart|records?))?[.!]?",text,re.I)
-    if lookup and not re.match(r"^find\s+.+?\s+appointment(?:\s|$)",text,re.I) and not re.fullmatch(r"(?:the\s+)?(?:profile|chart|records?|availability|appointment availability)",lookup[1],re.I):
+    if lookup and not resumed_lookup and not re.match(r"^find\s+.+?\s+appointment(?:\s|$)",text,re.I) and not re.fullmatch(r"(?:the\s+)?(?:profile|chart|records?|availability|appointment availability)",lookup[1],re.I):
         # An explicit switch must never leave a stale chart selected.
         rows=resolve(request,lookup[1])
         if rows or not ai_enabled or re.match(r"^(?:please\s+)?(?:open|switch to|select|pull up)\s+",text,re.I):
