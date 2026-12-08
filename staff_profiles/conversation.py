@@ -221,7 +221,7 @@ def dispatch_conversation(request,payload):
     # An exact authorized name or MRN is a database operation, not an AI answer.
     # Other text, even before a patient is selected, reaches Gemini.
     resumed_lookup=False
-    if mode == "records" and is_exact_patient_lookup(text):
+    if mode == "records" and (is_exact_patient_lookup(text) or (ai_enabled and not request.session.get(KEY) and len(text)<=200 and pending_context(request))):
         selected_id=request.session.get(KEY)
         if not selected_id:
             rows=resolve(request,text)
