@@ -494,6 +494,34 @@ class WorkspaceTests(TestCase):
         self.assertFalse(Allergy.objects.filter(patient=self.patient,substance="Latex").exists())
         self.assertEqual(self.client.post(result.json()["sources"][0]["url"],{"decision":"confirm"}).status_code,302)
 
+    def test_explicit_open_resumes_pending_request(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        replies=[{"intent":"clarify","answer":"Who is the patient?"},{"intent":"clarify","answer":"Which allergy should I record?"}]
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",side_effect=[json.dumps(x) for x in replies]) as model:
+            self.natural("I need to add an allergy to a patient")
+            result=self.natural("Open "+self.patient.full_name)
+        self.assertEqual(result.json()["response_engine"],"gemini")
+        self.assertEqual(model.call_count,2)
+        data=json.loads(model.call_args_list[1].args[0])
+        self.assertIn("I need to add an allergy to a patient",[m["content"] for m in data["conversation"]])
+
+    def test_clearing_conversation_discards_pending_intent(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        self.login(self.provider.user)
+        with override_settings(ALDERWICK_SYNTHETIC_RECORD_CHAT=True), patch("clinic.gemini.generate_text",return_value=json.dumps({"intent":"clarify","answer":"Who is the patient?"})) as model:
+            self.natural("I need to add an allergy to a patient")
+            self.assertIn("staff_record_pending",self.client.session)
+            self.natural("clear patient")
+            self.assertNotIn("staff_record_pending",self.client.session)
+            result=self.natural(self.patient.full_name)
+        self.assertEqual(result.json()["response_engine"],"database")
+        model.assert_called_once()
+
     def test_model_can_identify_patient_from_natural_first_request(self):
         import json
         from unittest.mock import patch
