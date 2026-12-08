@@ -33,7 +33,15 @@ from unittest.mock import patch
 os.environ["ALDERWICK_SYNTHETIC_RECORD_CHAT"]="1"
 from django.core.management import execute_from_command_line
 def fake_gemini(prompt, **kwargs):
-    command=json.loads(prompt)["request"]
+    data=json.loads(prompt)
+    command=data["request"]
+    if command=="i need to add an allergy to a patient":
+        assert data["selected_patient"] is None
+        return json.dumps({"intent":"clarify","answer":"Of course. Which patient should I look up?"})
+    if command=="Michael Anderson":
+        assert data["selected_patient"] is not None
+        assert any(m["content"]=="i need to add an allergy to a patient" for m in data["conversation"])
+        return json.dumps({"intent":"clarify","answer":"What allergy and reaction should I document?"})
     plans={
         "Add a mild latex allergy with rash": {"action":"allergy","record_id":None,"payload":{"substance":"latex","severity":"mild","reaction":"rash"}},
         "Update phone number to 555-0199": {"action":"patient.edit","record_id":None,"payload":{"phone":"555-0199"}},
@@ -77,7 +85,12 @@ with patch("clinic.gemini.generate_text",side_effect=fake_gemini):
             context,page=login(provider.user)
             page.goto(base+"/staff/assistant/")
             page.locator("[data-assistant-mode]").select_option("records")
-            assert chat(page,"Open Michael Anderson").ok
+            first=chat(page,"i need to add an allergy to a patient")
+            assert first.ok and first.json()["response_engine"]=="gemini"
+            expect(page.get_by_text("Of course. Which patient should I look up?",exact=True)).to_be_visible()
+            second=chat(page,"Michael Anderson")
+            assert second.ok and second.json()["response_engine"]=="gemini"
+            expect(page.get_by_text("What allergy and reaction should I document?",exact=True)).to_be_visible()
             response=chat(page,"Add a mild latex allergy with rash")
             assert response.ok and response.json()["response_engine"]=="gemini"
             expect(page.get_by_text("Nothing has changed.",exact=False)).to_be_visible()
