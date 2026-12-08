@@ -16,6 +16,10 @@
   <form id="{{ prefix }}-form" class="assistant-form" data-assistant-form data-endpoint="{% url 'clinic:staff_assistant_chat' %}">
     {% csrf_token %}
     <div class="assistant-composer">
+      <div class="assistant-form-footer">
+        <span class="muted" data-assistant-patient>No patient selected</span>
+        <button type="button" class="btn btn-secondary" data-assistant-new-chat>New conversation</button>
+      </div>
       {% url 'staff_profiles:dashboard' as secure_workspace %}{% if secure_workspace %}<div class="field"><label for="{{ prefix }}-mode">Assistant mode</label><select class="input" id="{{ prefix }}-mode" data-assistant-mode><option value="auto">General reference</option><option value="records">Patient records (private)</option></select></div>{% endif %}
       <div class="field assistant-message-field">
         <label for="{{ prefix }}-input">Question or draft context</label>
@@ -36,4 +40,4 @@
   </form>
 </section>
 {% endwith %}
-<script src="{% static 'js/staff_assistant.js' %}?v=20261208-2" defer></script>
+<script src="{% static 'js/staff_assistant.js' %}?v=20261208-3" defer></script>
