@@ -83,6 +83,23 @@ with patch("clinic.gemini.generate_text",side_effect=fake_gemini):
                 expect(page.locator("[data-assistant-submit]")).to_be_enabled()
                 return response
             context,page=login(provider.user)
+            page.goto(base+"/staff/clinician/")
+            page.get_by_role("button",name="Open Employee assistant").click()
+            panel=page.locator(".staff-assistant-panel")
+            for width,height in [(1440,1000),(1280,720),(390,844)]:
+                page.set_viewport_size({"width":width,"height":height})
+                expect(panel).to_be_visible()
+                sizes=panel.evaluate("""el => {
+                    const r=el.getBoundingClientRect(), t=el.querySelector('[data-assistant-messages]').getBoundingClientRect(), s=el.querySelector('[data-assistant-submit]').getBoundingClientRect();
+                    return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,transcript:t.height,sendBottom:s.bottom,sendTop:s.top};
+                }""")
+                assert sizes["top"]>=0 and sizes["bottom"]<=height and sizes["left"]>=0 and sizes["right"]<=width, sizes
+                assert sizes["transcript"]>=100, sizes
+                assert sizes["sendBottom"]<=sizes["bottom"]+1 and sizes["sendTop"]>=sizes["top"], sizes
+                panel.locator("[data-assistant-new-chat]").click()
+                expect(panel.get_by_text("How can I help? Tell me what you would like to do.")).to_be_visible()
+                page.screenshot(path=str(out/f"floating-assistant-{width}x{height}.png"),full_page=True)
+            page.set_viewport_size({"width":1440,"height":1000})
             page.goto(base+"/staff/assistant/")
             page.locator("[data-assistant-mode]").select_option("records")
             first=chat(page,"i need to add an allergy to a patient")
