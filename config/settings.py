@@ -45,7 +45,7 @@ INSTALLED_APPS = [
 ]
 
 # Record interpretation by an external model is restricted to explicit fictional demos.
-ALDERWICK_SYNTHETIC_RECORD_CHAT = os.environ.get("ALDERWICK_SYNTHETIC_RECORD_CHAT") == "1"
+ALDERWICK_SYNTHETIC_RECORD_CHAT = not TESTING and os.environ.get("ALDERWICK_SYNTHETIC_RECORD_CHAT") == "1"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
