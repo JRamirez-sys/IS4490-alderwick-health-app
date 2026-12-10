@@ -33,7 +33,15 @@ from unittest.mock import patch
 os.environ["ALDERWICK_SYNTHETIC_RECORD_CHAT"]="1"
 from django.core.management import execute_from_command_line
 def fake_gemini(prompt, **kwargs):
-    command=json.loads(prompt)["request"]
+    data=json.loads(prompt)
+    command=data["request"]
+    if command=="i need to add an allergy to a patient":
+        assert data["selected_patient"] is None
+        return json.dumps({"intent":"clarify","answer":"Of course. Which patient should I look up?"})
+    if command=="Michael Anderson":
+        assert data["selected_patient"] is not None
+        assert any(m["content"]=="i need to add an allergy to a patient" for m in data["conversation"])
+        return json.dumps({"intent":"clarify","answer":"What allergy and reaction should I document?"})
     plans={
         "Add a mild latex allergy with rash": {"action":"allergy","record_id":None,"payload":{"substance":"latex","severity":"mild","reaction":"rash"}},
         "Update phone number to 555-0199": {"action":"patient.edit","record_id":None,"payload":{"phone":"555-0199"}},
@@ -75,9 +83,31 @@ with patch("clinic.gemini.generate_text",side_effect=fake_gemini):
                 expect(page.locator("[data-assistant-submit]")).to_be_enabled()
                 return response
             context,page=login(provider.user)
+            page.goto(base+"/staff/clinician/")
+            page.get_by_role("button",name="Open Employee assistant").click()
+            panel=page.locator(".staff-assistant-panel")
+            for width,height in [(1440,1000),(1280,720),(390,844)]:
+                page.set_viewport_size({"width":width,"height":height})
+                expect(panel).to_be_visible()
+                sizes=panel.evaluate("""el => {
+                    const r=el.getBoundingClientRect(), t=el.querySelector('[data-assistant-messages]').getBoundingClientRect(), s=el.querySelector('[data-assistant-submit]').getBoundingClientRect();
+                    return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,transcript:t.height,sendBottom:s.bottom,sendTop:s.top};
+                }""")
+                assert sizes["top"]>=0 and sizes["bottom"]<=height and sizes["left"]>=0 and sizes["right"]<=width, sizes
+                assert sizes["transcript"]>=100, sizes
+                assert sizes["sendBottom"]<=sizes["bottom"]+1 and sizes["sendTop"]>=sizes["top"], sizes
+                panel.locator("[data-assistant-new-chat]").click()
+                expect(panel.get_by_text("How can I help? Tell me what you would like to do.")).to_be_visible()
+                page.screenshot(path=str(out/f"floating-assistant-{width}x{height}.png"),full_page=True)
+            page.set_viewport_size({"width":1440,"height":1000})
             page.goto(base+"/staff/assistant/")
             page.locator("[data-assistant-mode]").select_option("records")
-            assert chat(page,"Open Michael Anderson").ok
+            first=chat(page,"i need to add an allergy to a patient")
+            assert first.ok and first.json()["response_engine"]=="gemini"
+            expect(page.get_by_text("Of course. Which patient should I look up?",exact=True)).to_be_visible()
+            second=chat(page,"Michael Anderson")
+            assert second.ok and second.json()["response_engine"]=="gemini"
+            expect(page.get_by_text("What allergy and reaction should I document?",exact=True)).to_be_visible()
             response=chat(page,"Add a mild latex allergy with rash")
             assert response.ok and response.json()["response_engine"]=="gemini"
             expect(page.get_by_text("Nothing has changed.",exact=False)).to_be_visible()

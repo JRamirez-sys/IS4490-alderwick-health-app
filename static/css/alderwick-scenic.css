@@ -82,6 +82,10 @@ input[type=checkbox],input[type=radio] {accent-color:var(--ai)}
 .assistant-message a {color:var(--ai-dark);font-weight:650}
 .assistant-form .btn {background:var(--ai)}
 .assistant-form .btn:hover {background:var(--ai-dark)}
+.assistant-form .assistant-new-chat {background:#fff;color:#5b25b6;border:1px solid #cfc0ec}
+.assistant-form .assistant-new-chat:hover {background:#eee7ff;color:#47208f}
+.staff-assistant-panel .staff-assistant-close {color:#fff;background:transparent}
+.staff-assistant-panel .staff-assistant-close:hover {background:rgba(255,255,255,.18);color:#fff}
 .chatbot-header {background:var(--ai)}
 .chatbot-header p {color:#f6efff}
 .chatbot-msg-user {background:var(--ai-light);border-color:#ded3f9}
